@@ -37,6 +37,127 @@
     section[data-sec="caja"] { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   }
   .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+@media (min-width: 1024px) {
+  main.max-w-xl { max-width: 1400px; }
+  #barraHorizontal { grid-template-columns: repeat(var(--tabs, 8), minmax(0, 1fr)); }
+  body[data-perfil="cocina"] #kds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body[data-perfil="admin"] section[data-sec="reportes"],
+  body[data-perfil="admin"] section[data-sec="cuadre"],
+  body[data-perfil="admin"] section[data-sec="compras"],
+  body[data-perfil="admin"] section[data-sec="gastos"],
+  body[data-perfil="admin"] section[data-sec="menu"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+/* ===== VISTA DE COMPUTADORA · PERFIL CAJA (POS) ===== */
+@media (min-width: 1024px) {
+  body[data-perfil="caja"] #catalogo { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  body[data-perfil="caja"] #catalogo > div { min-height: 96px; }
+  body[data-perfil="caja"] #carrito { max-height: 38vh; }
+}
+
+/* ===== VISTA DE COMPUTADORA · PERFIL COCINA (KDS) ===== */
+@media (min-width: 1024px) {
+  body[data-perfil="cocina"] section[data-sec="cocina"] { max-width: 1400px; margin: 0 auto; }
+  body[data-perfil="cocina"] #kds { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  body[data-perfil="cocina"] #kds > article { min-height: 260px; }
+}
+
+/* ===== VISTA DE COMPUTADORA · PERFIL ADMINISTRADOR ===== */
+@media (min-width: 1024px) {
+  body[data-perfil="admin"] section[data-sec="cuadre"],
+  body[data-perfil="admin"] section[data-sec="gastos"],
+  body[data-perfil="admin"] section[data-sec="compras"],
+  body[data-perfil="admin"] section[data-sec="reportes"],
+  body[data-perfil="admin"] section[data-sec="menu"],
+  body[data-perfil="admin"] section[data-sec="config"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  body[data-perfil="admin"] section[data-sec="reportes"] > div:first-child,
+  body[data-perfil="admin"] section[data-sec="reportes"] > div:nth-child(2),
+  body[data-perfil="admin"] section[data-sec="compras"] > div:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  body[data-perfil="admin"] #listaMenu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body[data-perfil="admin"] section[data-sec="cuadre"] > div:nth-child(2) { grid-column: 1 / -1; }
+}
+
+/* ===== DISEÑO DE INTERFAZ: claridad y respuesta rápida (todos los perfiles) ===== */
+:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+body[data-perfil="caja"] #catalogo > div {
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+@media (hover: hover) {
+  body[data-perfil="caja"] #catalogo > div:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(0,0,0,.14);
+  }
+}
+#catalogo, section[data-sec] > div, #listaPendientesCobro, #historialVentasPos {
+  scrollbar-width: thin;
+  scrollbar-color: #9ca3af transparent;
+}
+
+/* Botón de cobro siempre visible al pie de la columna de ticket */
+@media (min-width: 1024px) {
+  body[data-perfil="caja"] #btnCobrarPos {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    box-shadow: 0 -8px 16px -8px rgba(0,0,0,.35);
+  }
+}
+
+/* ===== CAJA: dos filas independientes (nunca se encimen) ===== */
+.caja-top, .caja-bottom { display: flex; flex-direction: column; gap: 0.625rem; min-width: 0; }
+@media (min-width: 1024px) {
+  .caja-top {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    height: 640px;
+    height: calc(100vh - 128px);
+    min-height: 560px;
+    align-items: stretch;
+  }
+  .caja-top > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    min-height: 0;
+    position: static !important;
+  }
+  .caja-top > div, .caja-bottom > * { grid-column: auto !important; }
+  .caja-top > div:first-child { overflow: hidden; }
+  .caja-top > div:last-child { overflow-x: hidden; overflow-y: auto; }
+  .caja-top > div > * { flex-shrink: 0; }
+  .caja-top #catalogo {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+    overflow-y: auto;
+    align-content: start;
+  }
+  .caja-top #btnCobrarPos { position: sticky; bottom: 0; z-index: 5; }
+  .caja-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* La sección Caja apila sus dos filas en todos los tamaños (anula la cuadrícula de 12 columnas antigua) */
+section[data-sec="caja"] {
+  display: flex !important;
+  flex-direction: column;
+  grid-template-columns: none !important;
+  gap: 0.625rem;
+}
 </style>
 </head>
 <body class="bg-neutral-100 text-black min-h-screen pb-10">
@@ -130,9 +251,8 @@
   </div>
 
   <!-- ============ VISTA CAJA / POS COMPACTA (MENÚ Y TICKET EN UNA PANTALLA) ============ -->
-  <section data-sec="caja" class="grid gap-2.5 pb-6 lg:pb-0 lg:grid-cols-12 lg:items-start">
-
-    <!-- Columna izquierda: menú -->
+  <section data-sec="caja" class="grid gap-2.5 pb-6 lg:pb-0">
+  <div class="caja-top">
     <div class="grid gap-2.5 min-w-0 lg:col-span-7">
     <!-- Barra de turno + Buscador rápido -->
     <div class="bg-white rounded-2xl border-2 border-black p-2.5 grid gap-2 shadow-sm">
@@ -157,8 +277,6 @@
     <div id="catalogo" class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto overscroll-contain"></div>
 
     </div>
-
-    <!-- Columna derecha: cliente, ticket, cobro e historial -->
     <div class="grid gap-2.5 min-w-0 lg:col-span-5 lg:sticky lg:top-2">
     <!-- Cliente / canal compacto (una sola fila) -->
     <div class="bg-white rounded-2xl border-2 border-black p-2.5 grid gap-2">
@@ -281,9 +399,9 @@
         Cobrar y Enviar a Cocina
       </button>
     </div>
-
-    <!-- Cuentas abiertas (colapsable, abierta por defecto) -->
-    <details id="bloquePendientesCobro" open class="bg-amber-50 rounded-2xl border-2 border-black p-3 grid gap-2">
+  </div>
+  <div class="caja-bottom">
+    <details id="bloquePendientesCobro" open class="lg:col-span-6 bg-amber-50 rounded-2xl border-2 border-black p-3 grid gap-2">
       <summary class="flex items-center justify-between gap-2 cursor-pointer">
         <div>
           <h2 class="font-extrabold text-sm">⏳ Cuentas abiertas / Pagan al final</h2>
@@ -293,9 +411,7 @@
       </summary>
       <div id="listaPendientesCobro" class="grid gap-2 max-h-[34vh] overflow-y-auto overscroll-contain"></div>
     </details>
-
-    <!-- Historial del turno (colapsable para no alargar la pantalla) -->
-    <details open class="bg-white rounded-2xl border-2 border-black p-3 grid gap-2.5">
+    <details open class="lg:col-span-6 bg-white rounded-2xl border-2 border-black p-3 grid gap-2.5">
       <summary class="flex items-center justify-between gap-2 cursor-pointer">
         <div>
           <h2 class="font-extrabold text-base">🧾 Historial de ventas y cobros</h2>
@@ -303,14 +419,17 @@
         </div>
         <span id="badgeHistorial" class="text-xs font-extrabold bg-black text-yellow-400 rounded-full px-2.5 py-1 shrink-0">0</span>
       </summary>
-      <div class="flex gap-1.5 mt-2">
+      <div class="flex flex-wrap gap-1.5 mt-2">
         <button type="button" data-act="filtroHistorial" data-v="todos" id="btnHistTodos" class="px-3 py-1.5 rounded-lg bg-black text-yellow-400 border border-black text-xs font-extrabold min-h-[38px]">Todos</button>
         <button type="button" data-act="filtroHistorial" data-v="por_pagar" id="btnHistPorPagar" class="px-3 py-1.5 rounded-lg bg-amber-200 text-black border border-black text-xs font-extrabold min-h-[38px]">⏳ Por cobrar</button>
+        <button type="button" data-act="filtroHistorial" data-v="qr" class="px-3 py-1.5 rounded-lg bg-sky-100 text-black border border-black text-xs font-extrabold min-h-[38px]">📱 Solo QR</button>
+        <button type="button" data-act="filtroHistorial" data-v="efectivo" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-black border border-black text-xs font-extrabold min-h-[38px]">💵 Solo efectivo</button>
       </div>
+      <div id="resumenHistorial" class="text-[11px] font-extrabold text-neutral-700 bg-neutral-100 border border-black/20 rounded-lg px-2.5 py-1.5"></div>
       <div id="historialVentasPos" class="grid gap-2"></div>
     </details>
-    </div>
-  </section>
+  </div>
+</section>
 
   <!-- ============ VISTA COCINA / KDS ============ -->
   <section data-sec="cocina" class="hide">
@@ -367,7 +486,7 @@
     </div>
 
     <div class="bg-white rounded-2xl border-2 border-black p-3 grid gap-2">
-      <h2 class="font-bold">Ventas de hoy</h2>
+      <h2 class="font-bold">Ventas del turno · <span id="lblInicioTurno" class="text-xs font-semibold text-neutral-600"></span></h2>
       <div class="flex justify-between"><span>💵 Efectivo</span><b id="v-efectivo">0.00 Bs.</b></div>
       <div class="flex justify-between"><span>📱 QR / Transferencia</span><b id="v-qr">0.00 Bs.</b></div>
       <div class="flex justify-between"><span>💳 Tarjeta</span><b id="v-tarjeta">0.00 Bs.</b></div>
@@ -1026,7 +1145,21 @@ const fechaLocal = d => {
   const x = new Date(d);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
 };
-const hoy = () => fechaLocal(new Date());
+const diaCalendario = () => fechaLocal(new Date());
+const turnoActivo = () => DB.get('sabor_turno', null);
+// El día de la caja es la fecha en que empezó el turno, no la hora del reloj
+const hoy = () => { const t = turnoActivo(); return (t && t.fecha) || diaCalendario(); };
+// Cada venta/pago lleva su día operativo; los registros antiguos usan su fecha
+const diaOpPedido = r => (r && r.diaOp) || fechaLocal(r.fecha);
+function asegurarTurno(cajero = '') {
+  let t = turnoActivo();
+  if (!t || !t.id) {
+    const ahora = new Date();
+    t = { id: 'T' + ahora.getTime(), fecha: diaCalendario(), inicio: ahora.toISOString(), cajero };
+    DB.set('sabor_turno', t);
+  }
+  return t;
+}
 const horaLocal = d => new Date(d).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
 
 // Módulo puro de reglas de negocio y matemáticas (sin efectos secundarios en DOM ni red)
@@ -1114,7 +1247,7 @@ const MI_DISPOSITIVO_ID = LS.get('sabor_device_id', null) || (() => {
   LS.set('sabor_device_id', id);
   return id;
 })();
-const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
+const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k === 'sabor_turno' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
 
 const MEM = {};
 const colaFirebase = {};
@@ -1488,7 +1621,7 @@ function sincronizarSelectsNuevoProducto(catForzada = null, subForzada = null) {
 function renderResumenTurnoPos() {
   const res = $('#resumenTurnoPos');
   if (!res) return;
-  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) === hoy() && !esPedidoPorPagar(p));
+  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === hoy() && !esPedidoPorPagar(p));
   const totalHoy = r2(ventasHoy.reduce((s, p) => s + Number(p.total || 0), 0));
   res.textContent = `${ventasHoy.length} cobrados · ${bs(totalHoy)}`;
 }
@@ -1686,6 +1819,7 @@ function actualizarVuelto() {
 
 function cobrar() {
   if (!carrito.length) return toast('Agrega productos al pedido');
+  asegurarTurno();
   const subtotalOrig = subtotalCarrito();
   const total = totalCarrito();
   const esPrecioManual = totalManualCarrito !== null && total !== subtotalOrig;
@@ -1701,7 +1835,7 @@ function cobrar() {
   }
   const pedidos = DB.get('sabor_pedidos', []);
   const fHoy = hoy();
-  const pedidosHoy = pedidos.filter(p => fechaLocal(p.fecha) === fHoy);
+  const pedidosHoy = pedidos.filter(p => diaOpPedido(p) === fHoy);
   const num = pedidosHoy.reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
   const esPorPagar = metodo === 'por_pagar';
   const itemsPedido = carrito.map(i => ({ id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}) }));
@@ -1711,6 +1845,8 @@ function cobrar() {
     _updatedAt: Date.now(),
     num,
     fecha: new Date().toISOString(),
+    diaOp: fHoy,
+    turnoId: turnoActivo().id,
     cliente: pedido.cliente.trim() || 'Sin nombre',
     tipo: pedido.tipo,
     items: itemsPedido,
@@ -1943,7 +2079,7 @@ function obtenerComprasActivasParaDia() {
   return obtenerListaComprasNormalizada()
     .filter(c => {
       if (!c.comprado) return true;
-      return fechaLocal(c.fechaCompra || c.fecha) === fHoy;
+      return (c.diaOp || fechaLocal(c.fechaCompra || c.fecha)) === fHoy;
     })
     .sort((a, b) => b.id - a.id);
 }
@@ -1974,7 +2110,7 @@ function toggleCompradoItem(id) {
     }
     const compras = lista.map(c =>
       c.id === id
-        ? { ...c, comprado: true, stockAplicado: true, fechaCompra: new Date().toISOString(), _updatedAt: Date.now() }
+        ? { ...c, comprado: true, stockAplicado: true, diaOp: hoy(), fechaCompra: new Date().toISOString(), _updatedAt: Date.now() }
         : c
     );
     DB.set('sabor_compras', compras);
@@ -2394,7 +2530,7 @@ function renderPagosPersonal() {
   if ($('#pFechaTrabajada') && !$('#pFechaTrabajada').value) {
     $('#pFechaTrabajada').value = hoy();
   }
-  const pagosHoy = DB.get('sabor_pagos_personal', []).filter(p => fechaLocal(p.fecha) === hoy()).sort((a, b) => b.id - a.id);
+  const pagosHoy = DB.get('sabor_pagos_personal', []).filter(p => diaOpPedido(p) === hoy()).sort((a, b) => b.id - a.id);
   const comprasHoy = obtenerComprasActivasParaDia().filter(c => !!c.comprado);
   const totalPersonal = r2(pagosHoy.filter(p => esConceptoPersonal(p.concepto)).reduce((s, p) => s + Number(p.monto || 0), 0));
   const totalOperativo = r2(pagosHoy.filter(p => !esConceptoPersonal(p.concepto)).reduce((s, p) => s + Number(p.monto || 0), 0));
@@ -2480,6 +2616,7 @@ function borrarTodosLosDatosSistema() {
       k === 'sabor_cierres' ||
       k === 'sabor_compras' ||
       k === 'sabor_pagos_personal' ||
+      k === 'sabor_turno' ||
       k === 'sabor_auth_caja' ||
       k === 'sabor_sesion_caja' ||
       k.startsWith('sabor_caja_') ||
@@ -2539,7 +2676,7 @@ function esPedidoPorPagar(p) {
 
 function resumenCaja() {
   const caja = DB.get('sabor_caja_' + hoy(), { fondo: 0, cambiosExtra: [], gastos: [], cajero: '' });
-  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) === hoy());
+  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === hoy());
   const porCobrar = r2(ventasHoy.filter(esPedidoPorPagar).reduce((s, p) => s + Number(p.total || 0), 0));
   const ventas = ventasHoy.filter(p => !esPedidoPorPagar(p));
   const suma = m => r2(ventas.filter(p => p.metodo === m).reduce((s, p) => s + p.total, 0));
@@ -2583,10 +2720,10 @@ function datosReporteFecha(f, rango = 'dia') {
   const fechaSel = f || hoy();
   const enRango = fechasEnRango(fechaSel, rango);
 
-  const ventas = todosLosPedidos().filter(p => enRango(fechaLocal(p.fecha)) && pedidoPasaFiltrosRep(p));
+  const ventas = todosLosPedidos().filter(p => enRango(diaOpPedido(p)) && pedidoPasaFiltrosRep(p));
   // En COGS contabilizamos las compras ejecutadas (comprado === true) dentro del periodo
-  const compras = obtenerListaComprasNormalizada().filter(c => c.comprado && enRango(fechaLocal(c.fechaCompra || c.fecha)));
-  const pagosAll = DB.get('sabor_pagos_personal', []).filter(p => enRango(p.diaTrabajado || fechaLocal(p.fecha)));
+  const compras = obtenerListaComprasNormalizada().filter(c => c.comprado && enRango(c.diaOp || fechaLocal(c.fechaCompra || c.fecha)));
+  const pagosAll = DB.get('sabor_pagos_personal', []).filter(p => enRango(p.diaTrabajado || diaOpPedido(p)));
 
   const pagosPersonal = pagosAll.filter(p => esConceptoPersonal(p.concepto));
   const pagosOperativos = pagosAll.filter(p => !esConceptoPersonal(p.concepto));
@@ -2598,14 +2735,14 @@ function datosReporteFecha(f, rango = 'dia') {
     if (!enRango(fCaja)) return;
     const c = MEM[k] || {};
     (c.gastos || []).forEach(g => {
-      gastosCaja.push({ fecha: fCaja, desc: g.desc, monto: r2(g.monto), origen: 'Caja Chica', metodo: 'efectivo' });
+      gastosCaja.push({ fecha: fCaja, desc: g.desc, monto: r2(g.monto), origen: 'Caja Chica', metodo: g.metodo || 'efectivo' });
     });
   });
 
   Object.entries(DB.get('sabor_cierres', {})).forEach(([fCaja, arr]) => {
     if (!enRango(fCaja)) return;
     (arr || []).forEach(reg => (reg.caja?.gastos || []).forEach(g => {
-      gastosCaja.push({ fecha: fCaja, desc: g.desc, monto: r2(g.monto), origen: 'Caja Chica', metodo: 'efectivo' });
+      gastosCaja.push({ fecha: fCaja, desc: g.desc, monto: r2(g.monto), origen: 'Caja Chica', metodo: g.metodo || 'efectivo' });
     }));
   });
 
@@ -3343,8 +3480,12 @@ function cerrarCaja() {
   window.open(waUrl, '_blank', 'noopener');
 
   const fHoy = hoy();
-  const pedidosHoyCobrados = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) === fHoy && !esPedidoPorPagar(p));
-  const pedidosRestantes = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) !== fHoy || esPedidoPorPagar(p));
+  const turnoCierre = turnoActivo();
+  const esDelTurno = p => (turnoCierre && turnoCierre.id)
+    ? (p.turnoId === turnoCierre.id || (!p.turnoId && diaOpPedido(p) === fHoy))
+    : diaOpPedido(p) === fHoy;
+  const pedidosHoyCobrados = DB.get('sabor_pedidos', []).filter(p => esDelTurno(p) && !esPedidoPorPagar(p));
+  const pedidosRestantes = DB.get('sabor_pedidos', []).filter(p => !esDelTurno(p) || esPedidoPorPagar(p));
   const historico = DB.get('sabor_historico', []);
   const idsHist = new Set(historico.map(p => p.id));
   DB.set('sabor_historico', [...historico, ...pedidosHoyCobrados.filter(p => !idsHist.has(p.id))]);
@@ -3355,12 +3496,11 @@ function cerrarCaja() {
     conteo: DB.get('sabor_conteo_' + fHoy, null)
   }];
   DB.set('sabor_cierres', cierres);
-  const comprasRestantes = obtenerListaComprasNormalizada().filter(c => !c.comprado || fechaLocal(c.fechaCompra || c.fecha) !== fHoy);
   DB.set('sabor_pedidos', pedidosRestantes);
-  DB.set('sabor_compras', comprasRestantes);
   DB.remove('sabor_caja_' + fHoy);
   DB.remove('sabor_conteo_' + fHoy);
   DB.set('sabor_sesion_caja', null);
+  DB.remove('sabor_turno');
   carrito = [];
   ultimoConteoKDS = null;
   nuevoId = null;
@@ -4069,6 +4209,7 @@ function renderInfoCaja() {
 }
 
 function abrirSelectorPerfil() {
+  delete document.body.dataset.perfil;
   $('#bloqueAuthCaja').classList.add('hide');
   $('#bloqueClaveAdmin').classList.add('hide');
   $('#inputClaveAdmin').value = '';
@@ -4076,6 +4217,7 @@ function abrirSelectorPerfil() {
 }
 
 function aplicarFondoDelDia(cajero, fondo) {
+  asegurarTurno(cajero);
   const k = 'sabor_caja_' + hoy();
   const actual = DB.get(k, { fondo: 0, gastos: [], cajero: '' });
   if ((Number(actual.fondo) || 0) > 0 && actual.cajero) return actual;
@@ -4088,8 +4230,8 @@ function restaurarSesion() {
   if (perfilGuardado === 'cocina') { aplicarPerfil('cocina'); return; }
   if (perfilGuardado === 'caja') {
     const ses = DB.get('sabor_sesion_caja', null);
-    const caja = DB.get('sabor_caja_' + hoy(), null);
-    if (ses && ses.activa && ses.dispositivoId === MI_DISPOSITIVO_ID && caja && caja.cajero) {
+    const turno = turnoActivo();
+    if (ses && ses.activa && ses.dispositivoId === MI_DISPOSITIVO_ID && turno && turno.id) {
       aplicarPerfil('caja');
       toast('Sesión de caja restaurada ✅');
       return;
@@ -4100,6 +4242,7 @@ function restaurarSesion() {
 
 function aplicarPerfil(perfil, datosCaja = null) {
   perfilActivo = perfil;
+  document.body.dataset.perfil = perfil;
   LS.set('sabor_perfil_local', perfil);
   miSolicitudId = null;
   $('#modalPerfil').classList.add('hide');
@@ -4108,6 +4251,7 @@ function aplicarPerfil(perfil, datosCaja = null) {
   $('#inputClaveAdmin').value = '';
 
   if (perfil === 'caja') {
+    asegurarTurno();
     if (datosCaja) aplicarFondoDelDia(datosCaja.cajero, datosCaja.fondo);
     const cajaActual = DB.get('sabor_caja_' + hoy(), { fondo: 0, cajero: '' });
     DB.set('sabor_sesion_caja', {
@@ -4316,6 +4460,7 @@ function pedirAccesoAdmin(destino = 'cuadre') {
   adminAutorizado = true;
   cajaAutorizada = true;
   perfilActivo = 'admin';
+  document.body.dataset.perfil = 'admin';
   $('#subtituloPerfil').textContent = 'Perfil Administrador · Control total';
   activarPestana(destino);
   return true;
@@ -4334,6 +4479,7 @@ function pestanasPermitidas() {
 
 function sincronizarVisibilidadPestanas() {
   const permitidas = pestanasPermitidas();
+  document.documentElement.style.setProperty('--tabs', permitidas.length);
   const nav = $('#barraHorizontal');
   if (nav) {
     nav.className = `grid ${permitidas.length === 3 ? 'grid-cols-3' : (permitidas.length === 1 ? 'grid-cols-1' : 'grid-cols-3')} text-xs font-bold border-t border-neutral-800`;
@@ -4438,10 +4584,17 @@ let pedidoEditandoId = null;
 
 function setFiltroHistorial(f) {
   filtroHistorial = f || 'todos';
-  const bT = $('#btnHistTodos');
-  const bP = $('#btnHistPorPagar');
-  if (bT) bT.className = `px-3 py-1.5 rounded-lg border border-black text-xs font-extrabold min-h-[38px] ${filtroHistorial === 'todos' ? 'bg-black text-yellow-400' : 'bg-white text-black'}`;
-  if (bP) bP.className = `px-3 py-1.5 rounded-lg border border-black text-xs font-extrabold min-h-[38px] ${filtroHistorial === 'por_pagar' ? 'bg-amber-400 text-black' : 'bg-amber-100 text-black'}`;
+  const estilos = {
+    todos: ['bg-black text-yellow-400', 'bg-white text-black'],
+    por_pagar: ['bg-amber-400 text-black', 'bg-amber-100 text-black'],
+    qr: ['bg-sky-500 text-white', 'bg-sky-100 text-black'],
+    efectivo: ['bg-emerald-600 text-white', 'bg-emerald-100 text-black']
+  };
+  document.querySelectorAll('[data-act="filtroHistorial"]').forEach(b => {
+    const on = b.dataset.v === filtroHistorial;
+    const [activo, inactivo] = estilos[b.dataset.v] || estilos.todos;
+    b.className = `px-3 py-1.5 rounded-lg border border-black text-xs font-extrabold min-h-[38px] ${on ? activo : inactivo}`;
+  });
   renderHistorialVentas();
 }
 
@@ -4460,7 +4613,7 @@ function renderPendientesCobro() {
   const badge = $('#badgePorCobrar');
   if (!box || !badge) return;
   const pendientesHoy = DB.get('sabor_pedidos', [])
-    .filter(p => fechaLocal(p.fecha) === hoy() && esPedidoPorPagar(p))
+    .filter(p => esPedidoPorPagar(p))
     .sort((a, b) => a.id - b.id);
   const sumaPend = r2(pendientesHoy.reduce((s, p) => s + Number(p.total || 0), 0));
   badge.textContent = `${pendientesHoy.length} · ${bs(sumaPend)}`;
@@ -4756,10 +4909,21 @@ function renderHistorialVentas() {
   if (!box) return;
   const fHoy = hoy();
   let lista = DB.get('sabor_pedidos', [])
-    .filter(p => fechaLocal(p.fecha) === fHoy)
+    .filter(p => {
+      const t = turnoActivo();
+      if (t && t.id) return p.turnoId === t.id || (!p.turnoId && diaOpPedido(p) === fHoy);
+      return diaOpPedido(p) === fHoy;
+    })
     .sort((a, b) => b.id - a.id);
   if (filtroHistorial === 'por_pagar') {
     lista = lista.filter(esPedidoPorPagar);
+  } else if (filtroHistorial === 'qr' || filtroHistorial === 'efectivo') {
+    lista = lista.filter(p => !esPedidoPorPagar(p) && p.metodo === filtroHistorial);
+  }
+  const resumenH = $('#resumenHistorial');
+  if (resumenH) {
+    const suma = m => r2(lista.filter(p => !esPedidoPorPagar(p) && p.metodo === m).reduce((s, p) => s + Number(p.total || 0), 0));
+    resumenH.textContent = `Efectivo ${bs(suma('efectivo'))} · QR ${bs(suma('qr'))} · Tarjeta ${bs(suma('tarjeta'))}`;
   }
   const badgeH = $('#badgeHistorial');
   if (badgeH) badgeH.textContent = `${lista.length} ${lista.length === 1 ? 'venta' : 'ventas'}`;
@@ -5637,7 +5801,7 @@ addGasto = function() {
 const _resumenCajaOriginal = resumenCaja;
 resumenCaja = function() {
   const caja = DB.get('sabor_caja_' + hoy(), { fondo: 0, cambiosExtra: [], gastos: [], cajero: '' });
-  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) === hoy());
+  const ventasHoy = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === hoy());
   const porCobrar = r2(ventasHoy.filter(esPedidoPorPagar).reduce((s, p) => s + Number(p.total || 0), 0));
   const ventas = ventasHoy.filter(p => !esPedidoPorPagar(p));
   const suma = m => r2(ventas.filter(p => p.metodo === m).reduce((s, p) => s + p.total, 0));
@@ -5756,7 +5920,7 @@ renderGraficosRep = function(d, fechaBase, rango) {
       oportunidades.push(`🏷️ <b>Control de descuentos:</b> Hubo <b>${ajustesPrecio}</b> nota(s) con ajuste manual de precio; audita motivos para proteger el margen neto.`);
     }
 
-    const pendientesHoy = DB.get('sabor_pedidos', []).filter(p => fechaLocal(p.fecha) === fechaBase && esPedidoPorPagar(p));
+    const pendientesHoy = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === fechaBase && esPedidoPorPagar(p));
     if (pendientesHoy.length > 0) {
       const montoPend = r2(pendientesHoy.reduce((s, p) => s + Number(p.total || 0), 0));
       oportunidades.push(`⏳ <b>Cobranza pendiente:</b> Existen <b>${pendientesHoy.length}</b> cuenta(s) por cobrar (${bs(montoPend)}); asegúrate de cerrarlas antes del cuadre final.`);
@@ -5798,6 +5962,8 @@ document.addEventListener('change', e => {
 const _renderCuadreOriginal = renderCuadre;
 renderCuadre = function() {
   _renderCuadreOriginal();
+  const tur = turnoActivo();
+  if ($('#lblInicioTurno')) $('#lblInicioTurno').textContent = tur ? 'desde ' + new Date(tur.inicio).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }) : '';
   const r = resumenCaja();
   if ($('#detalleFormulaNeto')) {
     $('#detalleFormulaNeto').textContent = `Inicio (${bs(r.fondo)}) + Cambio extra (${bs(r.totalCambioExtra)}) + Efectivo (${bs(r.ef)}) − Gastos Efectivo (${bs(r.totalGastos)})${r.totalGastosOtros > 0 ? ` · Otros medios: ${bs(r.totalGastosOtros)}` : ''}`;
