@@ -152,7 +152,7 @@ body[data-perfil="caja"] #catalogo > div {
 }
 
 /* La sección Caja apila sus dos filas en todos los tamaños (anula la cuadrícula de 12 columnas antigua) */
-section[data-sec="caja"] {
+section[data-sec="caja"]:not(.hide) {
   display: flex !important;
   flex-direction: column;
   grid-template-columns: none !important;
@@ -237,6 +237,7 @@ section[data-sec="caja"] {
     <button data-act="tab" data-v="gastos" class="tab py-3 border-b-4">Gastos</button>
     <button data-act="tab" data-v="reportes" class="tab py-3 border-b-4">Reportes</button>
     <button data-act="tab" data-v="menu" class="tab py-3 border-b-4">Inventario</button>
+    <button data-act="tab" data-v="rrhh" class="tab py-3 border-b-4 hide">RRHH</button>
     <button data-act="tab" data-v="config" class="tab py-3 border-b-4">Config</button>
   </nav>
 </header>
@@ -251,7 +252,7 @@ section[data-sec="caja"] {
   </div>
 
   <!-- ============ VISTA CAJA / POS COMPACTA (MENÚ Y TICKET EN UNA PANTALLA) ============ -->
-  <section data-sec="caja" class="grid gap-2.5 pb-6 lg:pb-0">
+  <section data-sec="caja" class="hide grid gap-2.5 pb-6 lg:pb-0">
   <div class="caja-top">
     <div class="grid gap-2.5 min-w-0 lg:col-span-7">
     <!-- Barra de turno + Buscador rápido -->
@@ -1040,6 +1041,7 @@ section[data-sec="caja"] {
   </section>
 
   <!-- ============ VISTA CONFIGURACIÓN (WHATSAPP Y FOTO DE PERFIL) ============ -->
+  <section data-sec="rrhh" class="hide grid gap-3"><div id="v10RRHH" class="grid gap-3"></div></section>
   <section data-sec="config" class="hide grid gap-3">
     <div class="bg-white rounded-2xl border-2 border-black p-3 grid gap-3">
       <div>
@@ -1247,7 +1249,7 @@ const MI_DISPOSITIVO_ID = LS.get('sabor_device_id', null) || (() => {
   LS.set('sabor_device_id', id);
   return id;
 })();
-const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k === 'sabor_turno' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
+const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k === 'sabor_turno' || k === 'sabor_rrhh' || k === 'sabor_costos_insumos' || k === 'sabor_precios_pendientes' || k === 'sabor_cfg_sin_stock' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
 
 const MEM = {};
 const colaFirebase = {};
@@ -5479,8 +5481,8 @@ iniciarFirebase();
 const _renderCarritoBaseQr = renderCarrito;
 renderCarrito = function() {
   _renderCarritoBaseQr();
-  actualizarQrEstaticoCarrito();
-  sincronizarBloqueQrPago();
+  if (typeof actualizarQrEstaticoCarrito === "function") actualizarQrEstaticoCarrito();
+  if (typeof sincronizarBloqueQrPago === "function") sincronizarBloqueQrPago();
 };
 
 render();
@@ -5996,5 +5998,1096 @@ renderCuadre = function() {
     <p id="estadoQrPendiente" class="hide text-xs font-bold text-neutral-700 bg-neutral-100 border border-black/20 rounded-xl px-2.5 py-2"></p>
   </div>
 </div>
+<script>
+/* ==================== v10 · Sabor Expréss ==================== */
+
+/* ---------- 1. Insumos y recetas confirmadas por Luis ---------- */
+const V10_NUEVOS_INSUMOS = [
+  { id: 'inv_pollo_pecho', nombre: 'Pollo: pecho', unidadCompra: 'pollo entero (8 piezas)', unidadUso: 'pecho', rendimiento: 1, stock: 0, minimo: 2 },
+  { id: 'inv_pollo_ala', nombre: 'Pollo: ala', unidadCompra: 'pollo entero (8 piezas)', unidadUso: 'ala', rendimiento: 1, stock: 0, minimo: 2 },
+  { id: 'inv_pierna', nombre: 'Pollo: pierna', unidadCompra: 'pollo entero (8 piezas)', unidadUso: 'pierna', rendimiento: 1, stock: 0, minimo: 2 },
+  { id: 'inv_contra_pierna', nombre: 'Pollo: contra pierna', unidadCompra: 'pollo entero (8 piezas)', unidadUso: 'contra pierna', rendimiento: 1, stock: 0, minimo: 2 },
+  { id: 'inv_pan_lomito', nombre: 'Pan de lomito', unidadCompra: 'bolsa (12 u)', unidadUso: 'pan', rendimiento: 12, stock: 0, minimo: 6 },
+  { id: 'inv_milanesa_carne', nombre: 'Milanesa de carne', unidadCompra: 'unidad', unidadUso: 'milanesa', rendimiento: 1, stock: 0, minimo: 4 },
+  { id: 'inv_milanesa_pollo', nombre: 'Milanesa de pollo', unidadCompra: 'unidad', unidadUso: 'milanesa', rendimiento: 1, stock: 0, minimo: 4 }
+];
+
+// Recetas por id de producto. Se aplican una sola vez por dispositivo.
+const V10_RECETAS = {
+  4:  [{ invId: 'inv_lomito', cant: 1 }, { invId: 'inv_pan_lomito', cant: 1 }, { invId: 'inv_huevo', cant: 1 }],
+  5:  [{ invId: 'inv_lomito', cant: 2 }, { invId: 'inv_pan_lomito', cant: 1 }, { invId: 'inv_huevo', cant: 2 }],
+  7:  [{ invId: 'inv_pierna', cant: 1 }],                                   // Económico = eco pierna = 1 pierna
+  16: [{ invId: 'inv_pollo_pecho', cant: 4 }, { invId: 'inv_pollo_ala', cant: 4 }, { invId: 'inv_pierna', cant: 4 }, { invId: 'inv_contra_pierna', cant: 4 }], // Pollo entero
+  17: [{ invId: 'inv_milanesa_carne', cant: 1 }],
+  18: [{ invId: 'inv_milanesa_pollo', cant: 1 }],
+  19: [{ invId: 'inv_milanesa_carne', cant: 1 }, { invId: 'inv_milanesa_pollo', cant: 1 }] // Mixta
+};
+
+// Productos donde la cajera elige qué piezas lleva
+const V10_OPCIONES_PIEZAS = {
+  8: [
+    { nombre: 'Pecho + Ala', receta: [{ invId: 'inv_pollo_pecho', cant: 1 }, { invId: 'inv_pollo_ala', cant: 1 }] },
+    { nombre: 'Pierna + Contra pierna', receta: [{ invId: 'inv_pierna', cant: 1 }, { invId: 'inv_contra_pierna', cant: 1 }] }
+  ]
+};
+
+function v10RecetaUsaInsumo(receta, invId) {
+  return Array.isArray(receta) && receta.some(r => r.invId === invId);
+}
+
+function v10Receta(prod) {
+  return (prod && Array.isArray(prod.receta) && prod.receta.length) ? prod.receta : (prod ? RECETAS_DEFAULT[prod.id] : null);
+}
+
+/* Venta sin stock: general (todos los productos) o por producto */
+function v10SinStockGeneral() {
+  return DB.get('sabor_cfg_sin_stock', false) === true;
+}
+function v10ProductoSinStock(p) {
+  return v10SinStockGeneral() || !!(p && p.ventaSinStock);
+}
+
+function v10ProductoUsaInsumo(prod, invId) {
+  const rec = v10Receta(prod);
+  return Array.isArray(rec) && rec.some(r => r.invId === invId);
+}
+
+/* Calcula insumos insuficientes para una lista de {id, cant} */
+function v10Faltantes(items) {
+  const inv = obtenerInventario();
+  const need = {};
+  items.forEach(it => {
+    const rec = it.receta || v10Receta(menu.find(m => m.id === it.id));
+    if (!Array.isArray(rec)) return;
+    rec.forEach(ing => { need[ing.invId] = r2((need[ing.invId] || 0) + Number(ing.cant || 0) * Number(it.cant || 0)); });
+  });
+  const out = [];
+  Object.keys(need).forEach(invId => {
+    const ins = inv.find(x => x.id === invId);
+    const disp = ins ? Number(ins.stock || 0) : 0;
+    if (need[invId] > disp + 1e-9) out.push({ invId, nombre: ins ? ins.nombre : invId, falta: r2(need[invId] - disp) });
+  });
+  return out;
+}
+
+function v10ItemsCarrito() {
+  return carrito.map(i => ({ id: i.id, cant: i.cant, receta: i.receta }));
+}
+
+/* Un producto puede agregarse si no falta stock o si tiene "venta sin stock" activa */
+function v10PuedeAgregar(id, extra = 1) {
+  const p = menu.find(x => x.id === id);
+  if (!p || v10ProductoSinStock(p)) return true;
+  const items = v10ItemsCarrito();
+  const idx = items.findIndex(i => i.id === id);
+  if (idx >= 0) items[idx].cant += extra; else items.push({ id, cant: extra });
+  const bloq = v10Faltantes(items).filter(f => v10ProductoUsaInsumo(p, f.invId));
+  if (bloq.length) {
+    toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta}). Repón el insumo o activa "venta sin stock" en el producto`);
+    return false;
+  }
+  return true;
+}
+
+/* ---------- 2. Caja: piezas, cantidades, cenas y cobro con validaciones ---------- */
+function v10ProductoPorId(id) { return menu.find(m => m.id === id); }
+
+function v10ChooserCerrar() {
+  const c = document.getElementById('v10Chooser');
+  if (c) c.remove();
+}
+
+const V10_PIEZAS_SURTIDAS = [
+  { invId: 'inv_pollo_pecho', nombre: 'Pecho' },
+  { invId: 'inv_pollo_ala', nombre: 'Ala' },
+  { invId: 'inv_pierna', nombre: 'Pierna' },
+  { invId: 'inv_contra_pierna', nombre: 'Contra pierna' }
+];
+let v10SurtidasEstado = { pid: null, cant: {} };
+
+function v10AbrirChooser(prod) {
+  v10ChooserCerrar();
+  const div = document.createElement('div');
+  div.id = 'v10Chooser';
+  div.className = 'fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4';
+  div.innerHTML = `
+    <div class="bg-white border-4 border-black rounded-2xl p-4 grid gap-2 max-w-sm w-full">
+      <h3 class="font-extrabold text-base">${esc(prod.nombre)}: ¿qué piezas lleva?</h3>
+      ${prod.opcionesPiezas.map((o, i) => `<button type="button" onclick="v10AgregarOpcion(${prod.id}, ${i})" class="py-3 rounded-xl bg-yellow-400 border-2 border-black font-extrabold text-sm">${esc(o.nombre)}</button>`).join('')}
+      <button type="button" onclick="v10AbrirSurtidas(${prod.id})" class="py-3 rounded-xl bg-white border-2 border-black font-extrabold text-sm">🍗 Presas surtidas (elegir cuáles)</button>
+      <button type="button" onclick="v10ChooserCerrar()" class="py-2.5 rounded-xl bg-white border-2 border-black font-extrabold text-sm">Cancelar</button>
+    </div>`;
+  document.body.appendChild(div);
+}
+
+function v10AbrirSurtidas(pid) {
+  const prod = v10ProductoPorId(pid);
+  if (!prod) return;
+  v10SurtidasEstado = { pid, cant: {} };
+  v10RenderSurtidas();
+}
+
+function v10RenderSurtidas() {
+  const div = document.getElementById('v10Chooser');
+  const prod = v10ProductoPorId(v10SurtidasEstado.pid);
+  if (!div || !prod) return;
+  const total = Object.values(v10SurtidasEstado.cant).reduce((s, n) => s + n, 0);
+  div.innerHTML = `
+    <div class="bg-white border-4 border-black rounded-2xl p-4 grid gap-2 max-w-sm w-full">
+      <h3 class="font-extrabold text-base">${esc(prod.nombre)}: presas surtidas</h3>
+      <p class="text-[11px] text-neutral-600">Toca + y − para elegir cuántas de cada pieza.</p>
+      ${V10_PIEZAS_SURTIDAS.map(p => {
+        const n = v10SurtidasEstado.cant[p.invId] || 0;
+        return `<div class="flex items-center justify-between gap-2 border-2 border-black rounded-xl px-3 py-2">
+          <span class="font-extrabold text-sm">${esc(p.nombre)}</span>
+          <span class="flex items-center gap-2">
+            <button type="button" onclick="v10SurtidasCambiar('${p.invId}', -1)" class="w-10 h-10 rounded-lg border-2 border-black font-extrabold text-lg">−</button>
+            <b class="w-6 text-center">${n}</b>
+            <button type="button" onclick="v10SurtidasCambiar('${p.invId}', 1)" class="w-10 h-10 rounded-lg border-2 border-black font-extrabold text-lg">+</button>
+          </span></div>`;
+      }).join('')}
+      <button type="button" onclick="v10SurtidasAgregar()" class="py-3 rounded-xl bg-black text-yellow-400 font-extrabold text-sm border-2 border-black">Agregar ${total ? `(${total} pieza${total > 1 ? 's' : ''})` : ''}</button>
+      <button type="button" onclick="v10AbrirChooser(v10ProductoPorId(${prod.id}))" class="py-2.5 rounded-xl bg-white border-2 border-black font-extrabold text-sm">← Volver</button>
+    </div>`;
+}
+
+function v10SurtidasCambiar(invId, d) {
+  const c = v10SurtidasEstado.cant;
+  c[invId] = Math.max(0, (c[invId] || 0) + d);
+  v10RenderSurtidas();
+}
+
+function v10SurtidasAgregar() {
+  const prod = v10ProductoPorId(v10SurtidasEstado.pid);
+  if (!prod) return;
+  const elegidas = V10_PIEZAS_SURTIDAS.filter(p => (v10SurtidasEstado.cant[p.invId] || 0) > 0);
+  if (!elegidas.length) return toast('Elige al menos una pieza');
+  const receta = elegidas.map(p => ({ invId: p.invId, cant: v10SurtidasEstado.cant[p.invId] }));
+  const etiquetas = elegidas.map(p => {
+    const n = v10SurtidasEstado.cant[p.invId];
+    return n > 1 ? `${n} ${p.nombre}` : p.nombre;
+  });
+  v10AgregarLinea(prod, `${prod.nombre} (${etiquetas.join(' + ')})`, receta);
+}
+
+/* Agrega una línea del carrito con sus piezas, validando stock */
+function v10AgregarLinea(prod, nombre, receta) {
+  v10ChooserCerrar();
+  if (!v10ProductoSinStock(prod)) {
+    const items = v10ItemsCarrito().concat([{ id: prod.id, cant: 1, receta }]);
+    const bloq = v10Faltantes(items).filter(f => v10RecetaUsaInsumo(receta, f.invId));
+    if (bloq.length) return toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta}) para ${nombre}`);
+  }
+  const existente = carrito.find(x => x.id === prod.id && x.nombre === nombre && !x.nota);
+  if (existente) existente.cant++;
+  else carrito.push({ id: prod.id, nombre, precio: prod.precio, cat: prod.cat || 'comida', cant: 1, nota: '', receta });
+  renderCatalogo();
+  renderCarrito();
+}
+
+function v10AgregarOpcion(pid, idx) {
+  const prod = v10ProductoPorId(pid);
+  if (!prod || !Array.isArray(prod.opcionesPiezas)) return;
+  const opt = prod.opcionesPiezas[idx];
+  if (!opt) return;
+  v10AgregarLinea(prod, `${prod.nombre} (${opt.nombre})`, opt.receta);
+}
+
+const v10AddItemBase = addItem;
+addItem = function (id, abrirNota = false) {
+  const p = v10ProductoPorId(id);
+  if (p && Array.isArray(p.opcionesPiezas) && p.opcionesPiezas.length) return v10AbrirChooser(p);
+  if (!v10PuedeAgregar(id, 1)) return;
+  return v10AddItemBase(id, abrirNota);
+};
+
+const v10CambiarBase = cambiar;
+cambiar = function (id, d) {
+  const p = v10ProductoPorId(id);
+  if (d > 0 && p && Array.isArray(p.opcionesPiezas) && p.opcionesPiezas.length) return v10AbrirChooser(p);
+  if (d > 0 && !v10PuedeAgregar(id, 1)) return;
+  return v10CambiarBase(id, d);
+};
+
+let v10CenaActiva = false;
+let v10CuentaActiva = false;
+let v10RecetasAlineadas = null;
+
+function v10CostoItems(items) {
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  let total = 0;
+  items.forEach(it => {
+    const rec = it.receta || v10Receta(menu.find(m => m.id === it.id)) || [];
+    rec.forEach(r => { total += Number(costos[r.invId] || 0) * Number(r.cant || 0) * Number(it.cant || 0); });
+  });
+  return r2(total);
+}
+
+/* Descuenta según la receta de cada línea (incluye la elección de piezas) */
+function descontarInventarioPorVenta(itemsVendidos) {
+  const inv = obtenerInventario();
+  if (!inv.length || !Array.isArray(itemsVendidos)) return;
+  const descuentos = {};
+  itemsVendidos.forEach((itemV, idx) => {
+    const prod = menu.find(m => m.id === itemV.id || m.nombre === itemV.nombre);
+    const alineada = v10RecetasAlineadas && Array.isArray(v10RecetasAlineadas[idx]) ? v10RecetasAlineadas[idx] : null;
+    const rec = (Array.isArray(itemV.receta) && itemV.receta.length ? itemV.receta : null)
+      || alineada
+      || v10Receta(prod);
+    if (!Array.isArray(rec)) return;
+    rec.forEach(ing => {
+      const totalIng = r2(Number(ing.cant || 0) * Number(itemV.cant || 0));
+      if (totalIng > 0) descuentos[ing.invId] = r2((descuentos[ing.invId] || 0) + totalIng);
+    });
+  });
+  if (!Object.keys(descuentos).length) return;
+  const fHoy = hoy();
+  const actualizado = inv.map(it => {
+    if (!descuentos[it.id]) return it;
+    const nuevoStock = r2(Number(it.stock || 0) - descuentos[it.id]);
+    if (it.fechaProd === fHoy && Number(it.producidoHoy || 0) > 0) {
+      const restanteHoy = Math.max(0, r2(Number(it.producidoHoy || 0) - descuentos[it.id]));
+      return { ...it, stock: nuevoStock, producidoHoy: restanteHoy };
+    }
+    return { ...it, stock: nuevoStock };
+  });
+  DB.set('sabor_inventario', actualizado);
+}
+
+function v10CobrarCena() {
+  const nombre = (prompt('¿Para quién es la cena? (nombre del personal)', '') || '').trim();
+  if (!nombre) return toast('Escribe el nombre del personal');
+  const itemsPedido = carrito.map(i => ({
+    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant,
+    ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}),
+    receta: i.receta
+  }));
+  const bloq = v10Faltantes(itemsPedido.map(i => ({ id: i.id, cant: i.cant, receta: i.receta })));
+  if (bloq.length) return toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta})`);
+  asegurarTurno();
+  const pedidos = DB.get('sabor_pedidos', []);
+  const fHoy = hoy();
+  const num = pedidos.filter(p => diaOpPedido(p) === fHoy).reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
+  const tieneComida = itemsPedido.some(esItemComida);
+  pedidos.push({
+    id: Date.now(), _updatedAt: Date.now(), num, fecha: new Date().toISOString(), diaOp: fHoy,
+    turnoId: turnoActivo().id, cliente: 'Cena personal: ' + nombre, tipo: pedido.tipo,
+    items: itemsPedido, total: 0, subtotalOriginal: subtotalCarrito(), precioManual: false,
+    metodo: 'personal', pagado: true, recibido: 0, vuelto: 0,
+    estado: tieneComida ? 'pendiente' : 'listo',
+    cenaPersonal: true, personal: nombre, costoCena: v10CostoItems(itemsPedido)
+  });
+  descontarInventarioPorVenta(itemsPedido);
+  DB.set('sabor_pedidos', pedidos);
+  carrito = [];
+  totalManualCarrito = null;
+  pedido.cliente = '';
+  v10CenaActiva = false;
+  renderCarrito();
+  renderCatalogo();
+  updateMetodo();
+  toast(`Cena de ${nombre} registrada (nota 0.00) ✅`);
+}
+
+function v10CobrarCuenta() {
+  if (!carrito.length) return toast('Agrega productos al pedido');
+  const personal = v10RRHHData().personal;
+  if (!personal.length) return toast('Primero registra al personal en RRHH');
+  const bloq = v10Faltantes(v10ItemsCarrito());
+  if (bloq.length) return toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta})`);
+  v10ChooserCerrar();
+  const div = document.createElement('div');
+  div.id = 'v10Chooser';
+  div.className = 'fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4';
+  div.innerHTML = `
+    <div class="bg-white border-4 border-black rounded-2xl p-4 grid gap-2 max-w-sm w-full">
+      <h3 class="font-extrabold text-base">¿A quién se carga esta cuenta?</h3>
+      ${personal.map(p => `<button type="button" onclick="v10CuentaElegir('${p.id}')" class="py-3 rounded-xl bg-yellow-400 border-2 border-black font-extrabold text-sm">${esc(p.nombre)}${p.cargo ? ' · ' + esc(p.cargo) : ''}</button>`).join('')}
+      <button type="button" onclick="v10ChooserCerrar()" class="py-2.5 rounded-xl bg-white border-2 border-black font-extrabold text-sm">Cancelar</button>
+    </div>`;
+  document.body.appendChild(div);
+}
+
+function v10CuentaElegir(personId) {
+  v10ChooserCerrar();
+  const d = v10RRHHData();
+  const persona = d.personal.find(p => p.id === personId);
+  if (!persona || !carrito.length) return;
+  const total = r2(totalCarrito());
+  const itemsPedido = carrito.map(i => ({
+    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant,
+    ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}),
+    receta: i.receta
+  }));
+  const bloq = v10Faltantes(itemsPedido.map(i => ({ id: i.id, cant: i.cant, receta: i.receta })));
+  if (bloq.length) return toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta})`);
+  asegurarTurno();
+  const pedidos = DB.get('sabor_pedidos', []);
+  const fHoy = hoy();
+  const num = pedidos.filter(p => diaOpPedido(p) === fHoy).reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
+  const tieneComida = itemsPedido.some(esItemComida);
+  const idPedido = Date.now();
+  pedidos.push({
+    id: idPedido, _updatedAt: Date.now(), num, fecha: new Date().toISOString(), diaOp: fHoy,
+    turnoId: turnoActivo().id, cliente: 'Cuenta: ' + persona.nombre, tipo: pedido.tipo,
+    items: itemsPedido, total, subtotalOriginal: subtotalCarrito(), precioManual: false,
+    metodo: 'cuenta_personal', pagado: true, recibido: 0, vuelto: 0,
+    estado: tieneComida ? 'pendiente' : 'listo',
+    cuentaPersonal: true, personalId: persona.id, personalNombre: persona.nombre
+  });
+  descontarInventarioPorVenta(itemsPedido);
+  DB.set('sabor_pedidos', pedidos);
+  d.descuentos.push({
+    id: 'd' + Date.now(), personId: persona.id, fecha: fHoy, monto: total,
+    concepto: `Cuenta #${num}: ` + itemsPedido.map(i => `${i.nombre} x${i.cant}`).join(', '),
+    origen: 'caja', pedidoId: idPedido
+  });
+  v10RRHHSave(d);
+  carrito = [];
+  totalManualCarrito = null;
+  pedido.cliente = '';
+  v10CuentaActiva = false;
+  renderCarrito();
+  renderCatalogo();
+  updateMetodo();
+  toast(`Cuenta cargada a ${persona.nombre}: ${bs(total)} ✅`);
+}
+
+const v10CobrarBase = cobrar;
+cobrar = function () {
+  if (!carrito.length) return toast('Agrega productos al pedido');
+  if (v10CenaActiva) return v10CobrarCena();
+  if (v10CuentaActiva) return v10CobrarCuenta();
+  const bloq = v10Faltantes(v10ItemsCarrito()).filter(f => carrito.some(c => {
+    const p = menu.find(m => m.id === c.id);
+    return p && !v10ProductoSinStock(p) && v10RecetaUsaInsumo(c.receta || v10Receta(p), f.invId);
+  }));
+  if (bloq.length) return toast(`Sin stock de ${bloq[0].nombre} (faltan ${bloq[0].falta})`);
+
+  let mix = null;
+  if (metodo === 'mixto') {
+    const total = totalCarrito();
+    const ef = r2(Number(($('#v10MixEf') || {}).value) || 0);
+    if (ef < 0 || ef > total) return toast('El efectivo del pago dividido debe estar entre 0 y el total');
+    mix = { ef, qr: r2(total - ef) };
+  }
+  const nAntes = DB.get('sabor_pedidos', []).length;
+  v10RecetasAlineadas = carrito.map(i => i.receta || null);
+  try { v10CobrarBase(); } finally { v10RecetasAlineadas = null; }
+  if (mix) {
+    const pedidos = DB.get('sabor_pedidos', []);
+    if (pedidos.length > nAntes) {
+      const ult = pedidos.reduce((a, p) => (!a || p.id > a.id) ? p : a, null);
+      if (ult && ult.metodo === 'mixto') {
+        ult.pagos = [{ metodo: 'efectivo', monto: mix.ef }, { metodo: 'qr', monto: mix.qr }].filter(x => x.monto > 0);
+        ult._updatedAt = Date.now();
+        DB.set('sabor_pedidos', pedidos);
+      }
+    }
+  }
+};
+
+/* ---------- 3. Montos por método (soporta pago dividido) ---------- */
+function v10MontoMetodo(p, m) {
+  if (Array.isArray(p.pagos) && p.pagos.length) {
+    return r2(p.pagos.filter(x => x.metodo === m).reduce((s, x) => s + Number(x.monto || 0), 0));
+  }
+  return p.metodo === m ? Number(p.total || 0) : 0;
+}
+
+const v10ResumenBase = resumenCaja;
+resumenCaja = function () {
+  const r = v10ResumenBase();
+  const ventas = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === hoy() && !esPedidoPorPagar(p));
+  const ef = r2(ventas.reduce((s, p) => s + v10MontoMetodo(p, 'efectivo'), 0));
+  const qr = r2(ventas.reduce((s, p) => s + v10MontoMetodo(p, 'qr'), 0));
+  const tj = r2(ventas.reduce((s, p) => s + v10MontoMetodo(p, 'tarjeta'), 0));
+  r.ef = ef; r.qr = qr; r.tj = tj;
+  r.total = r2(ef + qr + tj);
+  r.neto = r2(r.fondoTotal + ef - r.totalGastos);
+  return r;
+};
+
+const v10DatosBase = datosReporteFecha;
+datosReporteFecha = function (f, rango = 'dia') {
+  const d = v10DatosBase(f, rango);
+  if (Array.isArray(d.ventas)) {
+    const ef = r2(d.ventas.reduce((s, p) => s + v10MontoMetodo(p, 'efectivo'), 0));
+    const qr = r2(d.ventas.reduce((s, p) => s + v10MontoMetodo(p, 'qr'), 0));
+    const tj = r2(d.ventas.reduce((s, p) => s + v10MontoMetodo(p, 'tarjeta'), 0));
+    d.ef = ef; d.qr = qr; d.tj = tj;
+    d.efPct = Calc.porcentaje(ef, d.totalVentas);
+    d.qrPct = Calc.porcentaje(qr, d.totalVentas);
+    d.tjPct = Calc.porcentaje(tj, d.totalVentas);
+  }
+  return d;
+};
+
+/* Las cenas no cuentan como ventas en reportes */
+const v10PPBase = pedidoPasaFiltrosRep;
+pedidoPasaFiltrosRep = function (p) {
+  if (p.cenaPersonal) return false;
+  return v10PPBase(p);
+};
+
+/* ---------- 4. Panel de caja: cena, pago dividido y editar pago ---------- */
+function v10SincronizarBotonesCaja() {
+  const b = document.getElementById('v10BtnCena');
+  if (b) b.className = `py-2.5 rounded-xl text-xs font-extrabold border-2 border-black min-h-[44px] ${v10CenaActiva ? 'bg-yellow-400' : 'bg-white'}`;
+  const cu = document.getElementById('v10BtnCuenta');
+  if (cu) cu.className = `py-2.5 rounded-xl text-xs font-extrabold border-2 border-black min-h-[44px] ${v10CuentaActiva ? 'bg-yellow-400' : 'bg-white'}`;
+  const m = document.getElementById('v10BtnMixto');
+  if (m) m.className = `py-2.5 rounded-xl text-xs font-extrabold border-2 border-black min-h-[44px] ${metodo === 'mixto' ? 'bg-yellow-400' : 'bg-white'}`;
+  const bloque = document.getElementById('v10BloqueMixto');
+  if (bloque) bloque.classList.toggle('hide', metodo !== 'mixto');
+  const q = document.getElementById('v10MixQr');
+  if (q) {
+    const ef = Number(($('#v10MixEf') || {}).value) || 0;
+    q.textContent = bs(r2(Math.max(0, totalCarrito() - ef)));
+  }
+}
+
+function v10MontarPanelCaja() {
+  if (document.getElementById('v10PanelCaja')) return;
+  const ref = document.getElementById('bloqueEfectivo');
+  if (!ref) return;
+  const div = document.createElement('div');
+  div.id = 'v10PanelCaja';
+  div.className = 'grid gap-2';
+  div.innerHTML = `
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" id="v10BtnCena" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">🍽️ Cena de personal</button>
+      <button type="button" id="v10BtnMixto" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">➗ Pago dividido</button>
+    </div>
+    <div class="grid grid-cols-1 gap-2"><button type="button" id="v10BtnCuenta" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">👤 Cuenta de personal (se descuenta de su pago)</button></div>
+    <div id="v10BloqueMixto" class="hide grid grid-cols-2 gap-2 bg-white border-2 border-black rounded-xl p-2.5">
+      <label class="text-[11px] font-extrabold">💵 Efectivo (Bs)
+        <input id="v10MixEf" type="number" min="0" step="0.5" inputmode="decimal" class="w-full border-2 border-black rounded-lg px-2 py-2 mt-1 text-sm" />
+      </label>
+      <div class="text-[11px] font-extrabold">📱 QR / Transf. (Bs)
+        <div id="v10MixQr" class="mt-1 border-2 border-black rounded-lg px-2 py-2 bg-neutral-100 text-sm font-extrabold">Bs 0.00</div>
+      </div>
+    </div>`;
+  ref.parentElement.insertBefore(div, ref);
+
+  document.getElementById('v10BtnCena').addEventListener('click', () => {
+    v10CuentaActiva = false;
+    v10CenaActiva = !v10CenaActiva;
+    if (v10CenaActiva) toast('Modo cena de personal activo: la nota saldrá en 0.00');
+    updateMetodo();
+  });
+  document.getElementById('v10BtnCuenta').addEventListener('click', () => {
+    v10CenaActiva = false;
+    v10CuentaActiva = !v10CuentaActiva;
+    if (v10CuentaActiva) toast('Modo cuenta de personal: al cobrar elige a quién se descuenta');
+    updateMetodo();
+  });
+  document.getElementById('v10BtnMixto').addEventListener('click', () => {
+    v10CenaActiva = false;
+    v10CuentaActiva = false;
+    metodo = 'mixto';
+    updateMetodo();
+  });
+  document.getElementById('v10MixEf').addEventListener('input', () => v10SincronizarBotonesCaja());
+  v10RenderSelectEditarPago();
+}
+
+function v10RenderSelectEditarPago() {
+  const sel = document.getElementById('v10EpPedido');
+  if (!sel) return;
+  const actual = sel.value;
+  const lista = DB.get('sabor_pedidos', []).filter(p => diaOpPedido(p) === hoy()).sort((a, b) => b.id - a.id);
+  sel.innerHTML = lista.length
+    ? lista.map(p => `<option value="${p.id}">#${p.num} · ${esc(p.cliente)} · ${bs(p.total)} · ${(p.metodo || '').toUpperCase()}${p.cenaPersonal ? ' (cena)' : ''}</option>`).join('')
+    : '<option value="">Sin cuentas hoy</option>';
+  if (actual && lista.some(p => String(p.id) === actual)) sel.value = actual;
+}
+
+function v10EditarPago() {
+  const id = Number((document.getElementById('v10EpPedido') || {}).value);
+  const nuevo = (document.getElementById('v10EpMetodo') || {}).value;
+  const pedidos = DB.get('sabor_pedidos', []);
+  const p = pedidos.find(x => x.id === id);
+  if (!p) return toast('Selecciona una cuenta');
+  if (p.cenaPersonal) return toast('Las cenas de personal no llevan pago');
+  const total = Number(p.total || 0);
+  if (nuevo === 'mixto') {
+    const ef = r2(Number((document.getElementById('v10EpEf') || {}).value) || 0);
+    if (ef < 0 || ef > total) return toast('El efectivo debe estar entre 0 y el total de la cuenta');
+    p.metodo = 'mixto';
+    p.pagos = [{ metodo: 'efectivo', monto: ef }, { metodo: 'qr', monto: r2(total - ef) }].filter(x => x.monto > 0);
+  } else {
+    p.metodo = nuevo;
+    delete p.pagos;
+  }
+  p.pagado = nuevo !== 'por_pagar';
+  p._updatedAt = Date.now();
+  DB.set('sabor_pedidos', pedidos);
+  toast(`Pago de la cuenta #${p.num} actualizado ✅`);
+  v10RenderSelectEditarPago();
+  renderCarrito();
+}
+
+const v10UpdateMetodoBase = updateMetodo;
+updateMetodo = function () {
+  v10UpdateMetodoBase();
+  v10MontarPanelCaja();
+  v10SincronizarBotonesCaja();
+  const btnCob = $('#btnCobrarPos');
+  if (btnCob) {
+    if (v10CenaActiva) btnCob.textContent = '🍽️ Registrar cena de personal';
+    else if (v10CuentaActiva) btnCob.textContent = '👤 Cargar a cuenta de personal';
+    else if (metodo === 'mixto') btnCob.textContent = 'Cobrar pago dividido y Enviar a Cocina';
+  }
+};
+
+const v10RenderBase = render;
+render = function () {
+  v10RenderBase();
+  v10AplicarVisibilidad();
+  v10MontarPanelCaja();
+  v10RenderSelectEditarPago();
+  if (tabActiva === 'rrhh') v10RenderRRHH();
+};
+
+/* ---------- 5. Inventario: aprobación de precios, venta sin stock, costos y conversión ---------- */
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.dataset || t.dataset.edit !== 'precio') return;
+  const id = +t.dataset.id;
+  const prod = menu.find(p => p.id === id);
+  if (!prod) return;
+  const nuevo = Math.max(0, parseFloat(t.value) || 0);
+  if (nuevo >= Number(prod.precio)) return; // subidas y precios iguales siguen el flujo normal
+  e.stopImmediatePropagation();
+  const pend = DB.get('sabor_precios_pendientes', []).filter(x => !(x.productoId === id && x.estado === 'pendiente'));
+  pend.push({
+    id: Date.now(), productoId: id, nombre: prod.nombre,
+    precioAnterior: Number(prod.precio), precioNuevo: nuevo,
+    solicitadoPor: perfilActivo || 'sin perfil', fecha: new Date().toISOString(), estado: 'pendiente'
+  });
+  DB.set('sabor_precios_pendientes', pend);
+  t.value = prod.precio;
+  toast(`Baja de precio de ${prod.nombre} enviada para aprobación del administrador ⏳`);
+  v10RenderPanelInv();
+}, true);
+
+function v10AprobarPrecio(pid, aprobar) {
+  if (!esAdmin()) return toast('Solo el administrador puede aprobar cambios de precio');
+  const pend = DB.get('sabor_precios_pendientes', []);
+  const sol = pend.find(x => x.id === pid);
+  if (!sol) return;
+  if (aprobar) {
+    const nuevoMenu = menu.map(p => p.id === sol.productoId ? { ...p, precio: sol.precioNuevo } : p);
+    DB.set('sabor_menu', nuevoMenu);
+  }
+  sol.estado = aprobar ? 'aprobada' : 'rechazada';
+  sol.resueltoEn = new Date().toISOString();
+  DB.set('sabor_precios_pendientes', pend);
+  toast(aprobar ? 'Cambio de precio aprobado ✅' : 'Cambio de precio rechazado');
+  renderMenu();
+}
+
+function v10ToggleSinStock(id) {
+  const nuevoMenu = menu.map(p => p.id === id ? { ...p, ventaSinStock: !p.ventaSinStock } : p);
+  DB.set('sabor_menu', nuevoMenu);
+  const prod = nuevoMenu.find(p => p.id === id);
+  toast(`${prod.nombre}: ${prod.ventaSinStock ? 'vende sin stock' : 'bloquea si no hay stock'} ✅`);
+  v10RenderPanelInv();
+}
+
+function v10ToggleSinStockGeneral() {
+  const nuevo = !v10SinStockGeneral();
+  DB.set('sabor_cfg_sin_stock', nuevo);
+  toast(nuevo ? 'Venta sin stock ACTIVADA en todo el menú ⚠️' : 'Venta sin stock desactivada ✅');
+  v10RenderPanelInv();
+}
+
+function v10GuardarCosto(invId, valor) {
+  const c = DB.get('sabor_costos_insumos', {}) || {};
+  c[invId] = Math.max(0, parseFloat(valor) || 0);
+  DB.set('sabor_costos_insumos', c);
+  toast('Costo guardado ✅');
+}
+
+function v10RenderPanelInv() {
+  const box = document.getElementById('v10PanelInv');
+  if (!box) return;
+  const pend = DB.get('sabor_precios_pendientes', []).filter(x => x.estado === 'pendiente');
+  const inv = obtenerInventario();
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  const general = v10SinStockGeneral();
+  box.innerHTML = `
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">🚫 Venta sin stock (general)</h3>
+      <p class="text-[11px] text-neutral-600">Si lo activas, la caja vende TODOS los productos aunque falten insumos. Úsalo en hora pico o cuando no alcances a cargar el stock.</p>
+      <button type="button" onclick="v10ToggleSinStockGeneral()" class="py-3 rounded-xl border-2 border-black font-extrabold text-sm ${general ? 'bg-emerald-600 text-white' : 'bg-white'}">
+        ${general ? '✅ ACTIVO: vende sin stock en todo el menú (toca para desactivar)' : '⛔ Desactivado (toca para vender sin stock en todo el menú)'}
+      </button>
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">🔔 Bajas de precio pendientes (${pend.length})</h3>
+      ${pend.length ? pend.map(x => `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-2 border-black rounded-xl p-2 bg-amber-50 text-xs">
+          <div><b>${esc(x.nombre)}</b>: ${bs(x.precioAnterior)} → ${bs(x.precioNuevo)} <span class="text-neutral-600">(pidió: ${esc(x.solicitadoPor)})</span></div>
+          ${esAdmin()
+            ? `<div class="flex gap-1">
+                 <button type="button" onclick="v10AprobarPrecio(${x.id}, true)" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-extrabold border-2 border-black">Aprobar</button>
+                 <button type="button" onclick="v10AprobarPrecio(${x.id}, false)" class="px-2.5 py-1.5 rounded-lg bg-white font-extrabold border-2 border-black">Rechazar</button>
+               </div>`
+            : '<span class="font-bold">Esperando al administrador</span>'}
+        </div>`).join('')
+        : '<p class="text-xs text-neutral-600">No hay bajas de precio pendientes.</p>'}
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">🚫 Venta sin stock por producto</h3>
+      <p class="text-[11px] text-neutral-600">Verde: la caja vende aunque falte insumo. Blanco: la caja bloquea el producto si no hay stock.</p>
+      <div class="grid gap-1.5">
+        ${menu.filter(p => v10Receta(p) || (p.opcionesPiezas && p.opcionesPiezas.length)).map(p => `
+          <button type="button" onclick="v10ToggleSinStock(${p.id})" class="flex justify-between items-center gap-2 border-2 border-black rounded-xl px-2.5 py-2 text-xs font-bold ${p.ventaSinStock ? 'bg-emerald-200' : 'bg-white'}">
+            <span>${esc(p.nombre)}</span><span>${p.ventaSinStock ? '✅ Vende sin stock' : '⛔ Bloquea sin stock'}</span>
+          </button>`).join('')}
+      </div>
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">💲 Costo por unidad de uso</h3>
+      <p class="text-[11px] text-neutral-600">Se usa para calcular el costo de las cenas de personal.</p>
+      <div class="grid gap-1.5">
+        ${inv.map(i => `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-bold truncate">${esc(i.nombre)} <span class="text-neutral-500">(${esc(i.unidadUso)})</span></span>
+            <input type="number" min="0" step="0.5" inputmode="decimal" value="${Number(costos[i.id] || 0)}" onchange="v10GuardarCosto('${i.id}', this.value)" class="w-24 border-2 border-black rounded-lg px-2 py-1.5" />
+          </div>`).join('')}
+      </div>
+    </div>`;
+}
+
+function v10MontarPanelInv() {
+  const sec = document.querySelector('[data-sec="menu"]');
+  if (!sec || document.getElementById('v10PanelInv')) return;
+  const div = document.createElement('div');
+  div.id = 'v10PanelInv';
+  div.className = 'grid gap-3';
+  sec.insertBefore(div, sec.firstChild);
+}
+
+function v10MontarConversionIngreso() {
+  const inp = document.getElementById('cantInvIngreso');
+  if (!inp || document.getElementById('v10ConvertirIngreso')) return;
+  const label = document.createElement('label');
+  label.className = 'flex items-center gap-2 text-xs font-bold';
+  label.innerHTML = '<input type="checkbox" id="v10ConvertirIngreso" checked class="w-5 h-5" /> Convertir automáticamente (cantidad × rendimiento)';
+  inp.insertAdjacentElement('afterend', label);
+}
+
+const v10RenderMenuBase = renderMenu;
+renderMenu = function () {
+  v10RenderMenuBase();
+  v10MontarPanelInv();
+  v10MontarConversionIngreso();
+  v10RenderPanelInv();
+};
+
+/* Ingreso de compra: la conversión es opcional */
+function ingresarStockInv() {
+  const sel = $('#selInvIngreso');
+  const inp = $('#cantInvIngreso');
+  if (!sel || !inp) return;
+  const cant = parseFloat(inp.value);
+  if (!(cant > 0)) return toast('Ingresa la cantidad comprada');
+  const convertir = (document.getElementById('v10ConvertirIngreso') || { checked: true }).checked;
+  let txt = '';
+  const actualizado = obtenerInventario().map(it => {
+    if (it.id !== sel.value) return it;
+    const sumado = convertir ? Calc.porcionesDesdeCompra(cant, it.rendimiento) : r2(cant);
+    txt = `+${sumado} ${it.unidadUso} de ${it.nombre}`;
+    return { ...it, stock: r2(Number(it.stock || 0) + sumado) };
+  });
+  DB.set('sabor_inventario', actualizado);
+  inp.value = '';
+  toast(`Stock actualizado: ${txt} ✅`);
+}
+
+/* ---------- 6. Reportes: cenas de personal en reporte aparte ---------- */
+function v10RenderRepCena() {
+  const sec = document.querySelector('[data-sec="reportes"]');
+  if (!sec) return;
+  let box = document.getElementById('v10RepCena');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'v10RepCena';
+    box.className = 'bg-white border-2 border-black rounded-2xl p-3 grid gap-2';
+    sec.appendChild(box);
+  }
+  const fecha = fechaReporteActiva || hoy();
+  const rango = rangoReporteActivo || 'dia';
+  const enRango = fechasEnRango(fecha, rango);
+  const cenas = DB.get('sabor_pedidos', []).filter(p => p.cenaPersonal && enRango(diaOpPedido(p)));
+  const costoTotal = r2(cenas.reduce((s, p) => s + Number(p.costoCena || 0), 0));
+  const ventas = datosReporteFecha(fecha, rango).totalVentas || 0;
+  const pct = ventas > 0 ? ((costoTotal / ventas) * 100).toFixed(1) : '0.0';
+  const porPersona = {};
+  cenas.forEach(p => { porPersona[p.personal] = (porPersona[p.personal] || 0) + 1; });
+  box.innerHTML = `
+    <h2 class="font-extrabold text-base">🍽️ Cena de personal (${esc(rango === 'mes' ? 'mes' : 'día')})</h2>
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-[11px] text-neutral-600">Cenas</div><b>${cenas.length}</b></div>
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-[11px] text-neutral-600">Costo insumos</div><b>${bs(costoTotal)}</b></div>
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-[11px] text-neutral-600">% de ventas</div><b>${pct}%</b></div>
+    </div>
+    ${cenas.length ? `<table class="w-full text-xs">
+      <thead><tr class="text-left border-b-2 border-black"><th>Fecha</th><th>Personal</th><th>Platos</th><th class="text-right">Costo</th></tr></thead>
+      <tbody>${cenas.map(p => `<tr class="border-b border-black/20">
+        <td>${esc(p.diaOp || '')}</td><td>${esc(p.personal || '')}</td>
+        <td>${(p.items || []).map(i => `${esc(i.nombre)} x${i.cant}`).join(', ')}</td>
+        <td class="text-right">${bs(p.costoCena || 0)}</td></tr>`).join('')}</tbody>
+    </table>
+    <p class="text-[11px] text-neutral-600">Veces por persona: ${Object.keys(porPersona).map(n => `${esc(n)} (${porPersona[n]})`).join(', ')}.
+      ${costoTotal === 0 ? 'Si el costo sale en 0, falta registrar el costo por unidad en Inventario.' : ''}</p>`
+    : '<p class="text-xs text-neutral-600">No hay cenas de personal en este periodo.</p>'}`;
+}
+
+const v10RepBase = renderReportesAdmin;
+renderReportesAdmin = function () {
+  v10RepBase();
+  v10RenderRepCena();
+  v10RenderKardex();
+};
+
+let v10KardexPersona = null;
+
+function v10KardexCambiar(id) {
+  v10KardexPersona = id;
+  v10RenderKardex();
+}
+
+function v10MovimientosPersona(pid, d) {
+  const p = d.personal.find(x => x.id === pid);
+  if (!p) return [];
+  const pagoDia = Number(p.pagoDiario || 0);
+  const movs = [];
+  Object.keys(d.asistencia).sort().forEach(f => {
+    const e = d.asistencia[f] && d.asistencia[f][pid];
+    if (e === 'presente' || e === 'medio') {
+      movs.push({ fecha: f, tipo: 'Asistencia', detalle: e === 'presente' ? 'Vino' : 'Medio día', debe: r2(pagoDia * (e === 'presente' ? 1 : 0.5)), haber: 0 });
+    }
+  });
+  d.pagos.filter(x => x.personId === pid).forEach(x => movs.push({ fecha: x.fecha, tipo: 'Pago', detalle: x.nota || 'Pago', debe: 0, haber: r2(x.monto) }));
+  d.descuentos.filter(x => x.personId === pid).forEach(x => movs.push({
+    fecha: x.fecha, tipo: x.origen === 'caja' ? 'Cuenta (caja)' : 'Cuenta', detalle: x.concepto || '', debe: 0, haber: r2(x.monto)
+  }));
+  movs.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  let saldo = 0;
+  return movs.map(m => { saldo = r2(saldo + m.debe - m.haber); return { ...m, saldo }; });
+}
+
+function v10RenderKardex() {
+  const rep = document.querySelector('[data-sec="reportes"]');
+  if (!rep) return;
+  let box = document.getElementById('v10RepKardex');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'v10RepKardex';
+    box.className = 'bg-white border-2 border-black rounded-2xl p-3 grid gap-2 overflow-x-auto';
+    rep.appendChild(box);
+  }
+  const d = v10RRHHData();
+  if (!d.personal.length) {
+    box.innerHTML = '<h2 class="font-extrabold text-base">📒 Kardex de personal</h2><p class="text-xs text-neutral-600">Sin personal registrado en RRHH.</p>';
+    return;
+  }
+  if (!d.personal.some(p => p.id === v10KardexPersona)) v10KardexPersona = d.personal[0].id;
+  const persona = d.personal.find(p => p.id === v10KardexPersona);
+  const movs = v10MovimientosPersona(persona.id, d);
+  const res = v10ResumenPersonal(persona, d);
+  box.innerHTML = `
+    <h2 class="font-extrabold text-base">📒 Kardex de personal</h2>
+    <select onchange="v10KardexCambiar(this.value)" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm bg-white">
+      ${d.personal.map(p => `<option value="${p.id}" ${p.id === persona.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
+    </select>
+    <div class="grid grid-cols-3 gap-2 text-center text-xs">
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-neutral-600">Devengado</div><b>${bs(res.devengado)}</b></div>
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-neutral-600">Pagos + cuentas</div><b>${bs(r2(res.pagado + res.descuentos))}</b></div>
+      <div class="border-2 border-black rounded-xl p-2"><div class="text-neutral-600">Saldo</div><b class="${res.saldo > 0 ? 'text-red-700' : 'text-emerald-700'}">${bs(res.saldo)}</b></div>
+    </div>
+    ${movs.length ? `<table class="w-full text-xs min-w-[520px]">
+      <thead><tr class="text-left border-b-2 border-black"><th>Fecha</th><th>Tipo</th><th>Detalle</th><th class="text-right">Suma (+)</th><th class="text-right">Resta (−)</th><th class="text-right">Saldo</th></tr></thead>
+      <tbody>${movs.map(m => `<tr class="border-b border-black/20">
+        <td>${esc(m.fecha)}</td><td>${esc(m.tipo)}</td><td>${esc(m.detalle)}</td>
+        <td class="text-right">${m.debe ? bs(m.debe) : ''}</td>
+        <td class="text-right">${m.haber ? bs(m.haber) : ''}</td>
+        <td class="text-right font-extrabold">${bs(m.saldo)}</td></tr>`).join('')}</tbody>
+    </table>` : '<p class="text-xs text-neutral-600">Sin movimientos para esta persona.</p>'}`;
+}
+
+/* ---------- 7. RRHH: personal, asistencia, pagos y saldos ---------- */
+function v10RRHHData() {
+  const d = DB.get('sabor_rrhh', null) || {};
+  return {
+    personal: Array.isArray(d.personal) ? d.personal : [],
+    asistencia: d.asistencia || {},
+    pagos: Array.isArray(d.pagos) ? d.pagos : [],
+    descuentos: Array.isArray(d.descuentos) ? d.descuentos : []
+  };
+}
+
+function v10RRHHSave(d) {
+  DB.set('sabor_rrhh', d);
+  v10RenderRRHH();
+  v10RenderKardex();
+}
+
+function v10ResumenPersonal(p, d) {
+  let dias = 0;
+  Object.values(d.asistencia).forEach(dia => {
+    const e = dia[p.id];
+    if (e === 'presente') dias += 1;
+    else if (e === 'medio') dias += 0.5;
+  });
+  const pagoDia = Number(p.pagoDiario || 0);
+  const devengado = r2(dias * pagoDia);
+  const pagado = r2(d.pagos.filter(x => x.personId === p.id).reduce((s, x) => s + Number(x.monto || 0), 0));
+  const descuentos = r2((d.descuentos || []).filter(x => x.personId === p.id).reduce((s, x) => s + Number(x.monto || 0), 0));
+  const saldo = r2(devengado - pagado - descuentos);
+  return {
+    dias: r2(dias),
+    devengado,
+    pagado,
+    descuentos,
+    saldo,
+    diasPagados: pagoDia > 0 ? r2(pagado / pagoDia) : 0,
+    diasDebidos: pagoDia > 0 && saldo > 0 ? r2(saldo / pagoDia) : 0
+  };
+}
+
+function v10RAgregarPersona() {
+  const nombre = (document.getElementById('v10RNombre').value || '').trim();
+  const cargo = (document.getElementById('v10RCargo').value || '').trim();
+  const pago = Math.max(0, parseFloat(document.getElementById('v10RPago').value) || 0);
+  if (!nombre) return toast('Escribe el nombre');
+  const d = v10RRHHData();
+  d.personal.push({ id: 'p' + Date.now(), nombre, cargo, pagoDiario: pago });
+  v10RRHHSave(d);
+  toast(`${nombre} agregado al personal ✅`);
+}
+
+function v10RMarcar(pid, estado) {
+  const fecha = document.getElementById('v10RRHHFecha').value || hoy();
+  const d = v10RRHHData();
+  const dia = { ...(d.asistencia[fecha] || {}) };
+  if (dia[pid] === estado) delete dia[pid]; else dia[pid] = estado;
+  d.asistencia[fecha] = dia;
+  v10RRHHSave(d);
+}
+
+function v10RRegistrarPago() {
+  const personId = document.getElementById('v10RPagoPersona').value;
+  const monto = r2(parseFloat(document.getElementById('v10RPagoMonto').value) || 0);
+  const nota = (document.getElementById('v10RPagoNota').value || '').trim();
+  if (!personId) return toast('Agrega primero al personal');
+  if (!(monto > 0)) return toast('Escribe el monto del pago');
+  const d = v10RRHHData();
+  d.pagos.push({ id: 'pg' + Date.now(), personId, fecha: hoy(), monto, nota });
+  v10RRHHSave(d);
+  toast('Pago registrado ✅');
+}
+
+function v10RBorrarPago(id) {
+  if (!confirm('¿Eliminar este pago?')) return;
+  const d = v10RRHHData();
+  d.pagos = d.pagos.filter(x => x.id !== id);
+  v10RRHHSave(d);
+}
+
+function v10RRegistrarDescuento() {
+  const personId = document.getElementById('v10RDescPersona').value;
+  const monto = r2(parseFloat(document.getElementById('v10RDescMonto').value) || 0);
+  const concepto = (document.getElementById('v10RDescConcepto').value || '').trim();
+  if (!personId) return toast('Agrega primero al personal');
+  if (!(monto > 0)) return toast('Escribe el monto de la cuenta');
+  const d = v10RRHHData();
+  d.descuentos.push({ id: 'd' + Date.now(), personId, fecha: hoy(), monto, concepto: concepto || 'Cuenta de personal', origen: 'manual' });
+  v10RRHHSave(d);
+  toast('Cuenta registrada ✅');
+}
+
+function v10RBorrarDescuento(id) {
+  if (!confirm('¿Eliminar esta cuenta?')) return;
+  const d = v10RRHHData();
+  d.descuentos = d.descuentos.filter(x => x.id !== id);
+  v10RRHHSave(d);
+}
+
+function v10RBorrarPersona(pid) {
+  if (!confirm('¿Eliminar a esta persona y todo su historial de asistencia y pagos?')) return;
+  const d = v10RRHHData();
+  d.personal = d.personal.filter(p => p.id !== pid);
+  d.pagos = d.pagos.filter(x => x.personId !== pid);
+  d.descuentos = d.descuentos.filter(x => x.personId !== pid);
+  Object.keys(d.asistencia).forEach(f => { delete d.asistencia[f][pid]; });
+  v10RRHHSave(d);
+}
+
+function v10RenderRRHH() {
+  const root = document.getElementById('v10RRHH');
+  if (!root) return;
+  const d = v10RRHHData();
+  const fechaInput = document.getElementById('v10RRHHFecha');
+  const fAsis = fechaInput ? fechaInput.value : hoy();
+  const asisDia = d.asistencia[fAsis] || {};
+  const botones = [['presente', '✅ Vino'], ['medio', '🌗 Medio día'], ['falta', '❌ Faltó']];
+  root.innerHTML = `
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h2 class="font-extrabold text-base">👥 RRHH · Personal</h2>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="v10RNombre" placeholder="Nombre" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <input id="v10RCargo" placeholder="Cargo (opcional)" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <input id="v10RPago" type="number" min="0" step="0.5" inputmode="decimal" placeholder="Pago por día (Bs)" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <button type="button" onclick="v10RAgregarPersona()" class="py-2.5 rounded-xl bg-black text-yellow-400 font-extrabold text-sm border-2 border-black">+ Agregar</button>
+      </div>
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-extrabold text-sm">📅 Asistencia</h3>
+        <input id="v10RRHHFecha" type="date" value="${fAsis}" onchange="v10RenderRRHH()" class="border-2 border-black rounded-lg px-2 py-1.5 text-xs" />
+      </div>
+      ${d.personal.length ? d.personal.map(p => `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-2 border-black rounded-xl p-2">
+          <div class="text-sm"><b>${esc(p.nombre)}</b> <span class="text-[11px] text-neutral-600">${esc(p.cargo || '')} · ${bs(p.pagoDiario || 0)}/día</span></div>
+          <div class="flex flex-wrap gap-1">
+            ${botones.map(([k, l]) => `<button type="button" onclick="v10RMarcar('${p.id}', '${k}')" class="px-2 py-1.5 rounded-lg text-[11px] font-extrabold border-2 border-black ${asisDia[p.id] === k ? 'bg-yellow-400' : 'bg-white'}">${l}</button>`).join('')}
+          </div>
+        </div>`).join('')
+        : '<p class="text-xs text-neutral-600">Agrega personal para marcar asistencia.</p>'}
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">💵 Registrar pago</h3>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="v10RPagoPersona" class="border-2 border-black rounded-xl px-2 py-2.5 text-sm bg-white">
+          ${d.personal.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}
+        </select>
+        <input id="v10RPagoMonto" type="number" min="0" step="0.5" inputmode="decimal" placeholder="Monto (Bs)" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <input id="v10RPagoNota" placeholder="Nota (opcional)" class="col-span-2 border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <button type="button" onclick="v10RRegistrarPago()" class="col-span-2 py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold text-sm border-2 border-black">Registrar pago</button>
+      </div>
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">🧾 Cuentas de personal (descuentos)</h3>
+      <p class="text-[11px] text-neutral-600">Consumos o adelantos que se descuentan de su pago. Las cuentas cargadas desde Caja aparecen aquí solas.</p>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="v10RDescPersona" class="border-2 border-black rounded-xl px-2 py-2.5 text-sm bg-white">
+          ${d.personal.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}
+        </select>
+        <input id="v10RDescMonto" type="number" min="0" step="0.5" inputmode="decimal" placeholder="Monto (Bs)" class="border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <input id="v10RDescConcepto" placeholder="Concepto (ej. almuerzo, adelanto)" class="col-span-2 border-2 border-black rounded-xl px-3 py-2.5 text-sm" />
+        <button type="button" onclick="v10RRegistrarDescuento()" class="col-span-2 py-2.5 rounded-xl bg-black text-yellow-400 font-extrabold text-sm border-2 border-black">Registrar cuenta</button>
+      </div>
+      ${(d.descuentos || []).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 15).map(x => {
+        const p = d.personal.find(q => q.id === x.personId);
+        return `<div class="flex items-center justify-between gap-2 border-b border-black/20 py-1 text-xs">
+          <span>${esc(x.fecha)} · <b>${esc(p ? p.nombre : 'Eliminado')}</b> · ${esc(x.concepto || '')}
+            ${x.origen === 'caja' ? '<span class="text-[10px] px-1 border border-black rounded">CAJA</span>' : ''}</span>
+          <span class="flex items-center gap-2 font-extrabold">${bs(x.monto)}
+            ${x.origen === 'manual' ? `<button type="button" onclick="v10RBorrarDescuento('${x.id}')" class="px-2 py-0.5 rounded border border-black">✕</button>` : ''}</span>
+        </div>`;
+      }).join('') || '<p class="text-xs text-neutral-600">Sin cuentas registradas.</p>'}
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2 overflow-x-auto">
+      <h3 class="font-extrabold text-sm">📊 Saldos (desde el inicio)</h3>
+      ${d.personal.length ? `<table class="w-full text-xs min-w-[560px]">
+        <thead><tr class="text-left border-b-2 border-black">
+          <th>Nombre</th><th class="text-right">Días que vino</th><th class="text-right">Devengado</th>
+          <th class="text-right">Pagado</th><th class="text-right">Cuentas</th><th class="text-right">Saldo</th><th class="text-right">Días pagados</th>
+          <th class="text-right">Días que le debo</th><th></th></tr></thead>
+        <tbody>${d.personal.map(p => {
+          const r = v10ResumenPersonal(p, d);
+          return `<tr class="border-b border-black/20">
+            <td class="font-bold">${esc(p.nombre)}</td>
+            <td class="text-right">${r.dias}</td>
+            <td class="text-right">${bs(r.devengado)}</td>
+            <td class="text-right">${bs(r.pagado)}</td>
+            <td class="text-right">${bs(r.descuentos)}</td>
+            <td class="text-right font-extrabold ${r.saldo > 0 ? 'text-red-700' : 'text-emerald-700'}">${bs(r.saldo)}</td>
+            <td class="text-right">${r.diasPagados}</td>
+            <td class="text-right">${r.diasDebidos}</td>
+            <td class="text-right"><button type="button" onclick="v10RBorrarPersona('${p.id}')" class="px-2 py-1 rounded-lg border-2 border-black font-extrabold">✕</button></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>` : '<p class="text-xs text-neutral-600">Sin personal registrado.</p>'}
+    </div>
+    <div class="bg-white border-2 border-black rounded-2xl p-3 grid gap-2">
+      <h3 class="font-extrabold text-sm">🧾 Pagos registrados</h3>
+      ${d.pagos.length ? d.pagos.slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 30).map(x => {
+        const p = d.personal.find(q => q.id === x.personId);
+        return `<div class="flex items-center justify-between gap-2 border-b border-black/20 py-1 text-xs">
+          <span>${esc(x.fecha)} · <b>${esc(p ? p.nombre : 'Eliminado')}</b> ${x.nota ? '· ' + esc(x.nota) : ''}</span>
+          <span class="flex items-center gap-2 font-extrabold">${bs(x.monto)}
+            <button type="button" onclick="v10RBorrarPago('${x.id}')" class="px-2 py-0.5 rounded border border-black">✕</button></span>
+        </div>`;
+      }).join('') : '<p class="text-xs text-neutral-600">Aún no hay pagos.</p>'}
+    </div>`;
+}
+
+const v10GoBase = go;
+go = function (t) {
+  if (t === 'rrhh') {
+    if (esAdmin()) activarPestana('rrhh');
+    else pedirAccesoAdmin('rrhh');
+    return;
+  }
+  return v10GoBase(t);
+};
+
+const v10PestanasBase = pestanasPermitidas;
+pestanasPermitidas = function () {
+  const r = v10PestanasBase();
+  return (esAdmin() && !r.includes('rrhh')) ? [...r, 'rrhh'] : r;
+};
+
+/* ---------- 8. Migraciones únicas por dispositivo ---------- */
+function v10MigrarV10() {
+  if (LS.get('sabor_mig_v10', null)) return;
+  const actual = obtenerInventario();
+  const inv = actual.length ? actual : INVENTARIO_RESTAURANTE_DEFAULT.map(i => ({ ...i }));
+  const faltan = V10_NUEVOS_INSUMOS.filter(n => !inv.some(i => i.id === n.id));
+  if (!actual.length || faltan.length) DB.set('sabor_inventario', [...inv, ...faltan]);
+  const nuevoMenu = menu.map(p => V10_RECETAS[p.id] ? { ...p, receta: V10_RECETAS[p.id] } : p);
+  DB.set('sabor_menu', nuevoMenu);
+  LS.set('sabor_mig_v10', 1);
+  renderMenu();
+}
+
+/* Cuarto de Pollo: sin receta fija, la cajera elige las piezas */
+function v10MigrarV11() {
+  if (LS.get('sabor_mig_v11', null)) return;
+  const mn = DB.get('sabor_menu', null) || menu;
+  DB.set('sabor_menu', mn.map(p => p.id === 8 ? { ...p, receta: [], opcionesPiezas: V10_OPCIONES_PIEZAS[8] } : p));
+  LS.set('sabor_mig_v11', 1);
+  renderMenu();
+}
+
+/* Recetas por defecto que se usan si el producto aún no tiene receta propia */
+Object.keys(V10_RECETAS).forEach(k => { RECETAS_DEFAULT[k] = V10_RECETAS[k]; });
+
+/* ---------- 9. Arranque ---------- */
+/* Solo se muestra la sección de la pestaña activa (evita que el POS aparezca en otras vistas) */
+function v10AplicarVisibilidad() {
+  document.querySelectorAll('[data-sec]').forEach(sec => {
+    const ver = sec.dataset.sec === tabActiva && !(sec.dataset.sec === 'reportes' && !esAdmin());
+    sec.classList.toggle('hide', !ver);
+  });
+}
+setInterval(v10AplicarVisibilidad, 400);
+
+setTimeout(() => {
+  v10MigrarV10();
+  v10MigrarV11();
+  v10MontarPanelCaja();
+  v10MontarPanelInv();
+  v10MontarConversionIngreso();
+  render();
+}, 1500);
+
+</script>
 </body>
 </html>
