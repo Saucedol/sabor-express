@@ -346,6 +346,10 @@ section[data-sec="caja"]:not(.hide) {
         <button data-act="tipo" data-v="llevar" id="t-llevar" class="py-3 rounded-xl font-extrabold text-sm border-2 min-h-[44px]">🟠 Para Llevar</button>
         <button data-act="tipo" data-v="mesa" id="t-mesa" class="py-3 rounded-xl font-extrabold text-sm border-2 min-h-[44px]">🔵 Para Mesa</button>
       </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button data-act="clienteTipo" data-v="normal" id="c-normal" class="py-2.5 rounded-xl font-extrabold text-xs border-2 min-h-[42px]">👤 Cliente normal</button>
+        <button data-act="clienteTipo" data-v="delivery" id="c-delivery" class="py-2.5 rounded-xl font-extrabold text-xs border-2 min-h-[42px]">🛵 Delivery (con descuento)</button>
+      </div>
       <div class="flex items-center justify-between">
         <h2 class="font-extrabold text-base">💳 Cobro y vuelto</h2>
         <span class="text-[11px] font-bold text-neutral-500">Elige método y confirma</span>
@@ -425,6 +429,7 @@ section[data-sec="caja"]:not(.hide) {
         <button type="button" data-act="filtroHistorial" data-v="por_pagar" id="btnHistPorPagar" class="px-3 py-1.5 rounded-lg bg-amber-200 text-black border border-black text-xs font-extrabold min-h-[38px]">⏳ Por cobrar</button>
         <button type="button" data-act="filtroHistorial" data-v="qr" class="px-3 py-1.5 rounded-lg bg-sky-100 text-black border border-black text-xs font-extrabold min-h-[38px]">📱 Solo QR</button>
         <button type="button" data-act="filtroHistorial" data-v="efectivo" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-black border border-black text-xs font-extrabold min-h-[38px]">💵 Solo efectivo</button>
+        <button type="button" data-act="filtroHistorial" data-v="mixto" class="px-3 py-1.5 rounded-lg bg-violet-100 text-black border border-black text-xs font-extrabold min-h-[38px]">➗ Mixto</button>
       </div>
       <div id="resumenHistorial" class="text-[11px] font-extrabold text-neutral-700 bg-neutral-100 border border-black/20 rounded-lg px-2.5 py-1.5"></div>
       <div id="historialVentasPos" class="grid gap-2"></div>
@@ -1463,6 +1468,9 @@ const MENU_DEFAULT = [
   { id: 13, nombre: 'Gaseosa Personal 500 ML', precio: 8, cat: 'bebida', activo: true },
   { id: 14, nombre: 'Gaseosa Peque',       precio: 5,  cat: 'bebida', activo: true },
   { id: 15, nombre: 'Refresco en Vaso',    precio: 3,  cat: 'bebida', activo: true },
+  { id: 20, nombre: 'Pipoca de Pollo', precio: 20, cat: 'comida', activo: true },
+  { id: 21, nombre: 'Porción de Papas', precio: 9, cat: 'comida', activo: true },
+  { id: 22, nombre: 'Agua 600 ml', precio: 7, cat: 'bebida', activo: true },
 ];
 
 const BILLETES = [200, 100, 50, 20, 10];
@@ -1485,11 +1493,27 @@ let nuevoId = null;
 let sesionInicializada = false;
 
 let totalManualCarrito = null;
+let alertaDescuentoCarrito = null; // id de la alerta pendiente del carrito abierto
 let busquedaPos = '';
 let notaAbiertaIdx = null;
 const MODIFICADORES_RAPIDOS = ['Sin cebolla', 'Sin picante', 'Bien cocido', 'Extra salsa', 'Sin hielo', 'Poco hielo'];
 const subtotalCarrito = () => Calc.subtotalItems(carrito);
-const totalCarrito = () => Calc.totalConAjuste(carrito, totalManualCarrito);
+const totalCarrito = () => Math.max(0, Calc.totalConAjuste(carrito, totalManualCarrito) - descuentoDeliveryCarrito());
+
+// Delivery: 2 Bs si el pedido es mayor a 30 Bs, o si es menor a 30 Bs e incluye cuarto de pollo (una sola vez por pedido)
+function descuentoDeliveryCarrito() {
+  if (!carrito.length || (pedido && pedido.clienteTipo) !== 'delivery') return 0;
+  const sub = subtotalCarrito();
+  if (sub > 30) return 2;
+  if (sub < 30 && carrito.some(i => /cuarto de pollo/i.test(i.nombre || ''))) return 2;
+  return 0;
+}
+function updateClienteTipo() {
+  const delivery = pedido && pedido.clienteTipo === 'delivery';
+  const cN = document.getElementById('c-normal'), cD = document.getElementById('c-delivery');
+  if (cN) cN.className = `py-2.5 rounded-xl font-extrabold text-xs border-2 min-h-[42px] ${!delivery ? 'bg-black text-yellow-400 border-black' : 'bg-white text-black border-black'}`;
+  if (cD) cD.className = `py-2.5 rounded-xl font-extrabold text-xs border-2 min-h-[42px] ${delivery ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-black border-black'}`;
+}
 
 const CATEGORIAS_DEFAULT = [
   {
@@ -1692,6 +1716,7 @@ function renderCatalogo() {
 }
 
 function renderCarrito() {
+  updateClienteTipo();
   const totalUnidades = carrito.reduce((s, i) => s + (Number(i.cant) || 0), 0);
   const badge = $('#badgeItemsCarrito');
   if (badge) badge.textContent = `${totalUnidades} ${totalUnidades === 1 ? 'ítem' : 'ítems'}`;
@@ -1743,11 +1768,25 @@ function renderCarrito() {
   }
   if (!carrito.length) {
     totalManualCarrito = null;
+    alertaDescuentoCarrito = null;
     notaAbiertaIdx = null;
     if ($('#boxPrecioManualCarrito')) $('#boxPrecioManualCarrito').classList.add('hide');
     if ($('#inputPrecioManualCarrito')) $('#inputPrecioManualCarrito').value = '';
   }
   $('#total').textContent = bs(tot);
+  const dDel = descuentoDeliveryCarrito();
+  let lDel = document.getElementById('lineaDescDelivery');
+  if (dDel > 0) {
+    if (!lDel) {
+      lDel = document.createElement('div');
+      lDel.id = 'lineaDescDelivery';
+      lDel.className = 'text-xs font-extrabold text-emerald-800';
+      $('#total').insertAdjacentElement('afterend', lDel);
+    }
+    lDel.textContent = `🛵 Descuento Delivery: −${bs(dDel)}`;
+  } else if (lDel) {
+    lDel.remove();
+  }
   const barraPos = $('#barraPosRapida');
   if (barraPos) {
     barraPos.classList.toggle('hide', !carrito.length);
@@ -1821,10 +1860,20 @@ function actualizarVuelto() {
 
 function cobrar() {
   if (!carrito.length) return toast('Agrega productos al pedido');
+  if (alertaDescuentoCarrito) {
+    const alertaCar = (DB.get('sabor_alertas_precio', []) || []).find(a => a.id === alertaDescuentoCarrito);
+    if (alertaCar && alertaCar.estado === 'rechazada') {
+      totalManualCarrito = null;
+      alertaDescuentoCarrito = null;
+      renderCarrito();
+      return toast('❌ El administrador rechazó el descuento: el precio volvió al original');
+    }
+  }
   asegurarTurno();
   const subtotalOrig = subtotalCarrito();
   const total = totalCarrito();
-  const esPrecioManual = totalManualCarrito !== null && total !== subtotalOrig;
+  const descDelivery = descuentoDeliveryCarrito();
+  const esPrecioManual = totalManualCarrito !== null && (total + descDelivery) !== subtotalOrig;
   let rec = total, vuelto = 0;
   if (metodo === 'efectivo' && recibido > 0) {
     const calcEf = Calc.vueltoEfectivo(recibido, total);
@@ -1842,8 +1891,11 @@ function cobrar() {
   const esPorPagar = metodo === 'por_pagar';
   const itemsPedido = carrito.map(i => ({ id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}) }));
   const tieneComida = itemsPedido.some(esItemComida);
+  const idPedidoNuevo = Date.now();
+  const alertaCarrito = (esPrecioManual && alertaDescuentoCarrito) ? alertaDescuentoCarrito : null;
+  const pendienteDescuento = !!alertaCarrito && (DB.get('sabor_alertas_precio', []) || []).some(a => a.id === alertaCarrito && a.estado === 'pendiente');
   pedidos.push({
-    id: Date.now(),
+    id: idPedidoNuevo,
     _updatedAt: Date.now(),
     num,
     fecha: new Date().toISOString(),
@@ -1859,10 +1911,21 @@ function cobrar() {
     pagado: !esPorPagar,
     recibido: rec,
     vuelto,
-    estado: tieneComida ? 'pendiente' : 'listo'
+    estado: tieneComida ? 'pendiente' : 'listo',
+    descuentoAlertaId: alertaCarrito,
+    descuentoPendiente: pendienteDescuento,
+    clienteTipo: pedido.clienteTipo === 'delivery' ? 'delivery' : 'normal',
+    descuentoDelivery: descDelivery
   });
   descontarInventarioPorVenta(itemsPedido);
   DB.set('sabor_pedidos', pedidos);
+  if (alertaCarrito) {
+    DB.set('sabor_alertas_precio', (DB.get('sabor_alertas_precio', []) || []).map(a => a.id === alertaCarrito
+      ? { ...a, pedidoId: idPedidoNuevo, numNota: num, cliente: pedido.cliente.trim() || 'Cliente en caja' }
+      : a));
+  }
+  alertaDescuentoCarrito = null;
+  pedido.clienteTipo = 'normal';
 
   carrito = [];
   totalManualCarrito = null;
@@ -3358,6 +3421,7 @@ function renderCuadre() {
   $('#v-total').textContent = bs(r.total);
   $('#g-total').textContent = bs(r.totalGastos);
   $('#neto').textContent = bs(r.neto);
+  v12PintarAvisoDescuentos();
 
   $('#listaGastos').innerHTML = r.gastos.map((g, i) => `
     <li class="flex justify-between items-center bg-neutral-100 rounded-lg px-2 py-1">
@@ -3464,6 +3528,11 @@ function todosLosPedidos() {
 }
 
 function cerrarCaja() {
+  const pendDesc = (DB.get('sabor_pedidos', []) || []).filter(p => p.descuentoPendiente);
+  if (pendDesc.length) {
+    toast(`⚠️ No se puede cerrar: ${pendDesc.length} descuento(s) esperan aprobación del Administrador`);
+    return;
+  }
   if (totalConteo() <= 0) {
     toast('Cuenta el dinero en el cuadre antes de cerrar caja ⚠️');
     document.getElementById('cuadreCaja')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4372,10 +4441,14 @@ function renderSolicitudesAdmin() {
   const pendientesSol = (auth.solicitudes || []).filter(s => s.estado === 'pendiente');
   const alertasPrecio = (DB.get('sabor_alertas_precio', []) || []).filter(a => a.estado === 'pendiente');
   if (!pendientesSol.length && !alertasPrecio.length) {
+    window.__avisosAdmin = 0;
     panel.classList.add('hide');
     return;
   }
   panel.classList.remove('hide');
+  const nAvisos = alertasPrecio.length + pendientesSol.length;
+  if (nAvisos > (window.__avisosAdmin || 0)) v12Aviso();
+  window.__avisosAdmin = nAvisos;
   const boxAlertas = $('#listaAlertasPrecioAdmin');
   if (boxAlertas) {
     boxAlertas.innerHTML = alertasPrecio.map(a => `
@@ -4590,7 +4663,8 @@ function setFiltroHistorial(f) {
     todos: ['bg-black text-yellow-400', 'bg-white text-black'],
     por_pagar: ['bg-amber-400 text-black', 'bg-amber-100 text-black'],
     qr: ['bg-sky-500 text-white', 'bg-sky-100 text-black'],
-    efectivo: ['bg-emerald-600 text-white', 'bg-emerald-100 text-black']
+    efectivo: ['bg-emerald-600 text-white', 'bg-emerald-100 text-black'],
+    mixto: ['bg-violet-600 text-white', 'bg-violet-100 text-black']
   };
   document.querySelectorAll('[data-act="filtroHistorial"]').forEach(b => {
     const on = b.dataset.v === filtroHistorial;
@@ -4755,7 +4829,7 @@ function cambiarTipoPedidoHistorial(pedidoId, nuevoTipo) {
 }
 
 function enviarAlertaCambioPrecioAdmin({ contexto, pedidoId = null, numNota = null, cliente = '', precioActual = 0, precioPropuesto = 0, motivo = 'Ajuste de precio' }) {
-  const alertas = DB.get('sabor_alertas_precio', []);
+  const alertas = DB.get('sabor_alertas_precio', []) || [];
   const caja = DB.get('sabor_caja_' + hoy(), { cajero: '' });
   const alerta = {
     id: 'alerta_precio_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -4771,10 +4845,13 @@ function enviarAlertaCambioPrecioAdmin({ contexto, pedidoId = null, numNota = nu
     motivo: motivo || 'Ajuste de precio',
     estado: 'pendiente'
   };
-  const activas = alertas.filter(a => a.estado === 'pendiente');
-  activas.push(alerta);
-  DB.set('sabor_alertas_precio', activas);
-  toast(`🔔 Alerta enviada al Administrador (${alerta.motivo})`);
+  // Se conservan pendientes y resueltas de los últimos 3 días (para que la caja vea la respuesta)
+  const corte = Date.now() - 3 * 86400000;
+  const conservar = alertas.filter(a => a.estado === 'pendiente' || new Date(a.fecha).getTime() >= corte);
+  conservar.push(alerta);
+  DB.set('sabor_alertas_precio', conservar);
+  toast(`🔔 Enviado al Administrador para aprobación (${alerta.motivo})`);
+  return alerta.id;
 }
 
 function solicitarOAplicarPrecioNota({ contexto, pedidoId = null, numNota = null, cliente = '', precioActual = 0, nuevoTotalRaw, motivo = 'Ajuste de precio' }) {
@@ -4791,10 +4868,10 @@ function solicitarOAplicarPrecioNota({ contexto, pedidoId = null, numNota = null
         const ped = DB.get('sabor_pedidos', []).find(p => p.id === pedidoId);
         return ped ? Calc.subtotalItems(ped.items) : r2(precioActual);
       })();
-  const esRebajaSinQuitarProductos = nuevoTotal < refOriginal;
+  const esRebaja = nuevoTotal < refOriginal;
+  let alertaId = null;
 
-  // Solo pide contraseña/autorización si se está BAJANDO el precio sin quitar productos
-  if (esRebajaSinQuitarProductos) {
+  if (esRebaja) {
     if (esAdmin()) {
       const clave = prompt(`🔒 Rebaja de precio (${bs(refOriginal)} → ${bs(nuevoTotal)} · ${motivoFinal}). Ingresa contraseña de administrador:`);
       if (clave === null) return false;
@@ -4803,23 +4880,19 @@ function solicitarOAplicarPrecioNota({ contexto, pedidoId = null, numNota = null
         return false;
       }
     } else {
-      enviarAlertaCambioPrecioAdmin({
-        contexto,
-        pedidoId,
-        numNota,
-        cliente,
-        precioActual: refOriginal,
-        precioPropuesto: nuevoTotal,
-        motivo: motivoFinal
+      // Caja: el descuento se aplica de inmediato y queda pendiente hasta que el administrador responda
+      alertaId = enviarAlertaCambioPrecioAdmin({
+        contexto, pedidoId, numNota, cliente,
+        precioActual: refOriginal, precioPropuesto: nuevoTotal, motivo: motivoFinal
       });
-      return false;
     }
   }
 
   if (contexto === 'carrito') {
     totalManualCarrito = nuevoTotal === refOriginal ? null : nuevoTotal;
+    alertaDescuentoCarrito = alertaId;
     renderCarrito();
-    toast(`Precio actualizado a ${bs(nuevoTotal)} ✅`);
+    toast(alertaId ? `Descuento aplicado (${bs(nuevoTotal)}) · pendiente de aprobación ⏳` : `Precio actualizado a ${bs(nuevoTotal)} ✅`);
     return true;
   }
 
@@ -4839,11 +4912,15 @@ function solicitarOAplicarPrecioNota({ contexto, pedidoId = null, numNota = null
       recibido: rec,
       vuelto,
       modificadoEnCocina: true,
-      ultimaModificacion: `Precio ${bs(nuevoTotal)}${tieneAjuste ? ' (' + motivoFinal + ')' : ''} · ${horaLocal(new Date())}`
+      descuentoPendiente: !!alertaId,
+      descuentoAlertaId: alertaId,
+      ultimaModificacion: `Precio ${bs(nuevoTotal)}${tieneAjuste ? ' (' + motivoFinal + ')' : ''}${alertaId ? ' · pendiente de Admin' : ''} · ${horaLocal(new Date())}`
     };
   });
   DB.set('sabor_pedidos', pedidos);
-  toast(`Total de la nota #${numNota || pedidoId} actualizado a ${bs(nuevoTotal)} ✅`);
+  toast(alertaId
+    ? `Total de la nota #${numNota || pedidoId} en ${bs(nuevoTotal)} · pendiente de aprobación ⏳`
+    : `Total de la nota #${numNota || pedidoId} actualizado a ${bs(nuevoTotal)} ✅`);
   return true;
 }
 
@@ -4864,46 +4941,57 @@ function ajustarTotalManualPedido(pedidoId, nuevoTotalRaw) {
 }
 
 function autorizarAlertaPrecioAdmin(alertaId, aprobar) {
-  const alertas = DB.get('sabor_alertas_precio', []);
+  const alertas = DB.get('sabor_alertas_precio', []) || [];
   const target = alertas.find(a => a.id === alertaId);
-  if (!target) return;
+  if (!target || target.estado !== 'pendiente') return;
   if (aprobar) {
-    const clave = prompt(`🔐 Contraseña de Admin para aprobar cambio de ${bs(target.precioActual)} a ${bs(target.precioPropuesto)} (Motivo: ${target.motivo || 'Ajuste de precio'}):`);
+    const clave = prompt(`🔐 Contraseña de Admin para aprobar el descuento de ${bs(target.precioActual)} a ${bs(target.precioPropuesto)} (Motivo: ${target.motivo || 'Ajuste de precio'}):`);
     if (clave === null) return;
     if (clave !== CLAVE_ADMIN) {
       toast('❌ Contraseña de administrador incorrecta');
       return;
     }
-    if (target.contexto === 'pedido' && target.pedidoId) {
-      const pedidos = DB.get('sabor_pedidos', []).map(p => {
-        if (p.id !== target.pedidoId) return p;
-        const subtotalItems = Calc.subtotalItems(p.items);
-        const rec = p.pagado ? (Number(p.recibido || 0) >= target.precioPropuesto ? Number(p.recibido) : target.precioPropuesto) : 0;
-        const vuelto = (p.pagado && p.metodo === 'efectivo') ? r2(Math.max(0, rec - target.precioPropuesto)) : 0;
-        return {
-          ...p,
-          _updatedAt: Date.now(),
-          total: target.precioPropuesto,
-          subtotalOriginal: subtotalItems,
-          precioManual: true,
-          motivoPrecio: target.motivo || 'Ajuste de precio',
-          recibido: rec,
-          vuelto,
-          modificadoEnCocina: true,
-          ultimaModificacion: `Precio aprobado: ${bs(target.precioPropuesto)} (${target.motivo || 'Ajuste'}) · ${horaLocal(new Date())}`
-        };
-      });
-      DB.set('sabor_pedidos', pedidos);
-    } else if (target.contexto === 'carrito') {
-      totalManualCarrito = target.precioPropuesto;
-      renderCarrito();
-    }
-    toast(`Cambio de precio aprobado (${bs(target.precioPropuesto)}) ✅`);
-  } else {
-    toast('Solicitud de cambio de precio rechazada');
   }
-  const restantes = alertas.filter(a => a.id !== alertaId);
-  DB.set('sabor_alertas_precio', restantes);
+  if (target.pedidoId) {
+    const ahora = Date.now();
+    const pedidos = DB.get('sabor_pedidos', []).map(p => {
+      if (p.id !== target.pedidoId) return p;
+      if (aprobar) {
+        return { ...p, _updatedAt: ahora, descuentoPendiente: false,
+          ultimaModificacion: `Descuento aprobado por Admin: ${bs(p.total)} · ${horaLocal(new Date())}` };
+      }
+      const precioOrig = r2(Number(p.subtotalOriginal ?? target.precioActual));
+      const vuelto = (p.pagado && p.metodo === 'efectivo') ? r2(Math.max(0, Number(p.recibido || 0) - precioOrig)) : 0;
+      return { ...p, _updatedAt: ahora, total: precioOrig, precioManual: false, motivoPrecio: '',
+        descuentoPendiente: false, vuelto,
+        ultimaModificacion: `Descuento RECHAZADO por Admin: vuelve a ${bs(precioOrig)} · ${horaLocal(new Date())}` };
+    });
+    DB.set('sabor_pedidos', pedidos);
+  }
+  DB.set('sabor_alertas_precio', alertas.map(a => a.id === alertaId
+    ? { ...a, estado: aprobar ? 'aprobada' : 'rechazada', resueltaEn: new Date().toISOString() }
+    : a));
+  toast(aprobar
+    ? 'Descuento aprobado ✅'
+    : 'Descuento rechazado: el precio vuelve al original ❌ (revisar el cobro)');
+}
+
+function v13EsMixto(p) {
+  return p.metodo === 'mixto' || (Array.isArray(p.pagos) && p.pagos.filter(x => Number(x.monto) > 0).length > 1);
+}
+function v13EtiquetaPago(p) {
+  if (v13EsMixto(p)) {
+    return `<span class="px-2 py-0.5 rounded-full bg-violet-200 text-violet-950 border border-violet-700/40 text-[10px] font-extrabold">🟣 MIXTO · 💵 ${bs(v10MontoMetodo(p, 'efectivo'))} + 📱 ${bs(v10MontoMetodo(p, 'qr'))}</span>`;
+  }
+  return `<span class="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950 border border-emerald-700/40 text-[10px] font-extrabold">✅ ${esc((p.metodo || 'efectivo').toUpperCase())}</span>`;
+}
+function v13MontoCard(p) {
+  const esPP = esPedidoPorPagar(p);
+  if (!esPP && (filtroHistorial === 'qr' || filtroHistorial === 'efectivo') && v13EsMixto(p)) {
+    const m = v10MontoMetodo(p, filtroHistorial);
+    return `${bs(m)}<div class="text-[10px] font-bold text-neutral-600">de ${bs(p.total)} total</div>`;
+  }
+  return bs(p.total);
 }
 
 function renderHistorialVentas() {
@@ -4920,11 +5008,13 @@ function renderHistorialVentas() {
   if (filtroHistorial === 'por_pagar') {
     lista = lista.filter(esPedidoPorPagar);
   } else if (filtroHistorial === 'qr' || filtroHistorial === 'efectivo') {
-    lista = lista.filter(p => !esPedidoPorPagar(p) && p.metodo === filtroHistorial);
+    lista = lista.filter(p => !esPedidoPorPagar(p) && v10MontoMetodo(p, filtroHistorial) > 0);
+  } else if (filtroHistorial === 'mixto') {
+    lista = lista.filter(p => !esPedidoPorPagar(p) && v13EsMixto(p));
   }
   const resumenH = $('#resumenHistorial');
   if (resumenH) {
-    const suma = m => r2(lista.filter(p => !esPedidoPorPagar(p) && p.metodo === m).reduce((s, p) => s + Number(p.total || 0), 0));
+    const suma = m => r2(lista.filter(p => !esPedidoPorPagar(p)).reduce((s, p) => s + v10MontoMetodo(p, m), 0));
     resumenH.textContent = `Efectivo ${bs(suma('efectivo'))} · QR ${bs(suma('qr'))} · Tarjeta ${bs(suma('tarjeta'))}`;
   }
   const badgeH = $('#badgeHistorial');
@@ -4942,13 +5032,14 @@ function renderHistorialVentas() {
     const editando = pedidoEditandoId === p.id;
     const etiquetaPago = esPP
       ? '<span class="px-2 py-0.5 rounded-full bg-amber-300 text-black border border-black text-[10px] font-extrabold">⏳ POR PAGAR (Paga al final)</span>'
-      : `<span class="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950 border border-emerald-700/40 text-[10px] font-extrabold">✅ ${esc((p.metodo || 'efectivo').toUpperCase())}</span>`;
+      : v13EtiquetaPago(p);
     return `
       <div class="rounded-xl border-2 ${esPP ? 'border-amber-500 bg-amber-50/60' : 'border-black/25 bg-neutral-50'} p-2.5 grid gap-2">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-extrabold text-sm">#${p.num} · ${esc(p.cliente)}</span>
+              ${p.clienteTipo === 'delivery' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950 border border-emerald-700/40 text-[10px] font-extrabold">🛵 Delivery</span>' : ''}
               <button type="button" data-act="cambiarTipoPedido" data-v="${p.id}" class="px-2 py-0.5 rounded-full border border-black text-[11px] font-extrabold min-h-[28px] ${p.tipo === 'llevar' ? 'bg-amber-200 text-amber-950' : 'bg-blue-200 text-blue-950'}" title="Toca para cambiar entre Mesa y Para Llevar">
                 ${p.tipo === 'llevar' ? '🟠 Llevar ⇄' : '🔵 Mesa ⇄'}
               </button>
@@ -4957,7 +5048,7 @@ function renderHistorialVentas() {
             <div class="text-[11px] text-neutral-600 mt-0.5">${horaLocal(p.fecha)} · ${(p.items || []).map(i => `${i.cant}× ${esc(i.nombre)}`).join(', ')}</div>
           </div>
           <div class="text-right shrink-0">
-            <div class="font-extrabold text-sm">${bs(p.total)}</div>
+            <div class="font-extrabold text-sm">${v13MontoCard(p)}</div>
             ${p.precioManual ? `<div class="text-[10px] font-bold text-amber-800">Ajustado (antes ${bs(p.subtotalOriginal)})</div>` : ''}
             <button type="button" data-act="editarPedido" data-v="${p.id}" class="mt-1 px-2.5 py-1 rounded-lg bg-white border border-black text-xs font-extrabold min-h-[34px]">
               ${editando ? 'Cerrar edición' : '✏️ Editar / Pago'}
@@ -5092,6 +5183,7 @@ document.addEventListener('click', e => {
   if (act === 'add') addItem(+v);
   if (act === 'inc') { cambiar(+v, 1); renderCatalogo(); }
   if (act === 'dec') { cambiar(+v, -1); renderCatalogo(); }
+  if (act === 'clienteTipo') { pedido.clienteTipo = v; renderCarrito(); }
   if (act === 'tipo') { pedido.tipo = v; updateTipo(); if (typeof actualizarQrEstaticoCarrito === 'function') actualizarQrEstaticoCarrito(); }
   if (act === 'metodo') { metodo = v; updateMetodo(); }
   if (act === 'montoRapido') {
@@ -7069,6 +7161,60 @@ function v10MigrarV11() {
 /* Recetas por defecto que se usan si el producto aún no tiene receta propia */
 Object.keys(V10_RECETAS).forEach(k => { RECETAS_DEFAULT[k] = V10_RECETAS[k]; });
 
+/* ---------- 8b. Productos nuevos, descuentos pendientes y avisos ---------- */
+function v12AsegurarProductosNuevos() {
+  const actual = DB.get('sabor_menu', null);
+  if (!Array.isArray(actual) || !actual.length) return; // no tocar si aún no llegó el menú
+  const faltan = MENU_DEFAULT.filter(d => [20, 21, 22].includes(d.id) && !actual.some(p => p.id === d.id));
+  if (!faltan.length) return;
+  DB.set('sabor_menu', [...actual, ...faltan.map(d => ({ ...d }))]);
+  renderMenu();
+}
+
+function v12PintarAvisoDescuentos() {
+  const box = document.getElementById('cuadreCaja');
+  if (!box) return;
+  let aviso = document.getElementById('avisoDescPendientes');
+  const pend = (DB.get('sabor_pedidos', []) || []).filter(p => p.descuentoPendiente);
+  if (!pend.length) { if (aviso) aviso.remove(); return; }
+  if (!aviso) {
+    aviso = document.createElement('div');
+    aviso.id = 'avisoDescPendientes';
+    aviso.className = 'bg-amber-100 border-2 border-black rounded-xl p-2 text-xs font-extrabold';
+    box.prepend(aviso);
+  }
+  const monto = r2(pend.reduce((s, p) => s + Number(p.subtotalOriginal || 0) - Number(p.total || 0), 0));
+  aviso.textContent = `⏳ ${pend.length} descuento(s) pendientes de aprobación del Administrador (${bs(monto)}). El cierre de caja se bloquea hasta que responda.`;
+}
+
+function v12Aviso() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (C) {
+      const ctx = new C();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880; g.gain.value = 0.3;
+      o.start(); o.stop(ctx.currentTime + 0.5);
+    }
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  } catch {}
+}
+
+// Caja: si el administrador rechaza un descuento del carrito abierto, el precio vuelve al original
+function v12VigilarDescuentoCarrito() {
+  if (!alertaDescuentoCarrito) return;
+  const a = (DB.get('sabor_alertas_precio', []) || []).find(x => x.id === alertaDescuentoCarrito);
+  if (a && a.estado === 'rechazada' && !a.pedidoId) {
+    totalManualCarrito = null;
+    alertaDescuentoCarrito = null;
+    renderCarrito();
+    toast('❌ El administrador rechazó el descuento: el precio vuelve al original');
+  }
+}
+setInterval(v12VigilarDescuentoCarrito, 1500);
+
 /* ---------- 9. Arranque ---------- */
 /* Solo se muestra la sección de la pestaña activa (evita que el POS aparezca en otras vistas) */
 function v10AplicarVisibilidad() {
@@ -7082,6 +7228,7 @@ setInterval(v10AplicarVisibilidad, 400);
 setTimeout(() => {
   v10MigrarV10();
   v10MigrarV11();
+  v12AsegurarProductosNuevos();
   v10MontarPanelCaja();
   v10MontarPanelInv();
   v10MontarConversionIngreso();
