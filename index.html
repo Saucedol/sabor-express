@@ -5451,6 +5451,7 @@ document.addEventListener('change', e => {
     const invActualizado = obtenerInventario().map(it => it.id === invId ? { ...it, stock: nuevoStock } : it);
     DB.set('sabor_inventario', invActualizado);
     toast('Stock actualizado ✅');
+    v15RenderListado();
     return;
   }
   if (t.id === 'fechaReporteModulo') {
@@ -6696,10 +6697,12 @@ function v10ToggleSinStockGeneral() {
 }
 
 function v10GuardarCosto(invId, valor) {
+  if (!v15PedirClaveAdmin('Cambiar costo / precio del insumo')) return v10RenderPanelInv();
   const c = DB.get('sabor_costos_insumos', {}) || {};
   c[invId] = Math.max(0, parseFloat(valor) || 0);
   DB.set('sabor_costos_insumos', c);
   toast('Costo guardado ✅');
+  v15RenderListado();
 }
 
 function v10RenderPanelInv() {
@@ -7214,6 +7217,111 @@ function v12VigilarDescuentoCarrito() {
   }
 }
 setInterval(v12VigilarDescuentoCarrito, 1500);
+
+/* ---------- 10. Listado de inventario: stock y precio (cambio de precio con contraseña de administrador) ---------- */
+function v15PedirClaveAdmin(motivo) {
+  const clave = prompt(`🔐 ${motivo}\nEscribe la contraseña de administrador:`);
+  if (clave === null) return false;
+  if (clave !== CLAVE_ADMIN) {
+    toast('❌ Contraseña de administrador incorrecta');
+    return false;
+  }
+  return true;
+}
+
+function v15CambiarPrecio(invId) {
+  const it = obtenerInventario().find(x => x.id === invId);
+  if (!it) return;
+  if (!v15PedirClaveAdmin(`Cambiar precio de "${it.nombre}"`)) return;
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  const actual = r2(costos[invId] || 0);
+  const txt = prompt(`Nuevo precio por ${it.unidadUso} de "${it.nombre}" (Bs.)\nPrecio actual: ${actual} Bs.`, String(actual));
+  if (txt === null) return;
+  const nuevo = parseFloat(String(txt).replace(',', '.'));
+  if (isNaN(nuevo) || nuevo < 0) return toast('Precio no válido');
+  costos[invId] = r2(nuevo);
+  DB.set('sabor_costos_insumos', costos);
+  toast(`Precio de ${it.nombre}: ${bs(nuevo)} ✅`);
+  v15RenderListado();
+  v10RenderPanelInv();
+}
+
+function v15RenderListado() {
+  const box = document.getElementById('v15ListadoInv');
+  if (!box) return;
+  const inv = obtenerInventario();
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  const precioDe = id => Number(costos[id] || 0);
+  const esBajo = it => Number(it.stock || 0) <= Number(it.minimo || 5);
+  const valorTotal = r2(inv.reduce((s, it) => s + Number(it.stock || 0) * precioDe(it.id), 0));
+  const bajos = inv.filter(esBajo).length;
+  const sinPrecio = inv.filter(it => precioDe(it.id) <= 0).length;
+
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border-2 border-black p-3 grid gap-2.5">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="font-extrabold text-base">📋 Listado de inventario (stock y precios)</h2>
+          <p class="text-[11px] text-neutral-600">Revisa el stock disponible de cada insumo. Para cambiar un precio se pide la contraseña de administrador.</p>
+        </div>
+        <div class="text-right text-[11px] font-bold leading-snug">
+          <div>Insumos: ${inv.length}</div>
+          <div>Bajo mínimo: <span class="${bajos ? 'text-red-700' : 'text-emerald-800'}">${bajos}</span></div>
+          <div>Sin precio: <span class="${sinPrecio ? 'text-amber-800' : 'text-emerald-800'}">${sinPrecio}</span></div>
+          <div>Valor en stock: ${bs(valorTotal)}</div>
+        </div>
+      </div>
+      ${inv.length ? `<div class="grid gap-2">${inv.map(it => {
+        const stock = r2(it.stock || 0);
+        const precio = precioDe(it.id);
+        const bajo = esBajo(it);
+        const equivCompra = Calc.equivCompraDesdePorciones(stock, it.rendimiento);
+        return `
+          <div class="rounded-xl border-2 ${bajo ? 'border-red-600 bg-red-50' : 'border-black/25 bg-neutral-50'} p-2.5 grid gap-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-extrabold text-sm truncate">${esc(it.nombre)}</div>
+                <div class="text-[11px] text-neutral-600">1 ${esc(it.unidadCompra)} = ${it.rendimiento} ${esc(it.unidadUso)} · mínimo ${r2(it.minimo || 0)} ${esc(it.unidadUso)}</div>
+              </div>
+              <button type="button" onclick="v15CambiarPrecio('${esc(it.id)}')" class="px-2.5 py-1.5 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px] shrink-0">🔒 Precio</button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+              <div class="bg-white border border-black/25 rounded-lg p-1.5">
+                <div class="text-neutral-600">Stock</div>
+                <div class="font-extrabold text-sm ${bajo ? 'text-red-700' : 'text-emerald-800'}">${stock} ${esc(it.unidadUso)}</div>
+                <div class="text-neutral-500">≈ ${equivCompra} ${esc(it.unidadCompra)}</div>
+              </div>
+              <div class="bg-white border border-black/25 rounded-lg p-1.5">
+                <div class="text-neutral-600">Precio / ${esc(it.unidadUso)}</div>
+                <div class="font-extrabold text-sm ${precio > 0 ? '' : 'text-amber-800'}">${precio > 0 ? bs(precio) : 'Sin precio'}</div>
+                <div class="text-neutral-500">${precio > 0 ? `Precio / ${esc(it.unidadCompra)}: ${bs(precio * Number(it.rendimiento || 1))}` : 'Toca 🔒 Precio'}</div>
+              </div>
+              <div class="bg-white border border-black/25 rounded-lg p-1.5">
+                <div class="text-neutral-600">Valor en stock</div>
+                <div class="font-extrabold text-sm">${bs(stock * precio)}</div>
+              </div>
+            </div>
+          </div>`;
+      }).join('')}</div>`
+      : '<p class="text-xs text-neutral-500 text-center py-2">Aún no hay insumos. Agrégalos en la sección de abajo o pulsa ✨ Plantilla Restaurante.</p>'}
+    </div>`;
+}
+
+function v15MontarListado() {
+  const sec = document.querySelector('[data-sec="menu"]');
+  if (!sec || document.getElementById('v15ListadoInv')) return;
+  const div = document.createElement('div');
+  div.id = 'v15ListadoInv';
+  div.className = 'grid gap-3';
+  sec.insertBefore(div, sec.firstChild);
+}
+
+const v15RenderMenuBase = renderMenu;
+renderMenu = function () {
+  v15RenderMenuBase();
+  v15MontarListado();
+  v15RenderListado();
+};
 
 /* ---------- 9. Arranque ---------- */
 /* Solo se muestra la sección de la pestaña activa (evita que el POS aparezca en otras vistas) */
