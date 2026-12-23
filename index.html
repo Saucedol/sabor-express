@@ -158,6 +158,24 @@ section[data-sec="caja"]:not(.hide) {
   grid-template-columns: none !important;
   gap: 0.625rem;
 }
+/* ===== v17: ventas y cuadres sin superposiciones ===== */
+section[data-sec] > * { min-width: 0; max-width: 100%; }
+@media (min-width: 1024px) {
+  body[data-perfil="admin"] section[data-sec="cuadre"],
+  body[data-perfil="admin"] section[data-sec="reportes"],
+  body[data-perfil="admin"] section[data-sec="compras"],
+  body[data-perfil="admin"] section[data-sec="gastos"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  body[data-perfil="admin"] section[data-sec="cuadre"] > *,
+  body[data-perfil="admin"] section[data-sec="reportes"] > *,
+  body[data-perfil="admin"] section[data-sec="compras"] > *,
+  body[data-perfil="admin"] section[data-sec="gastos"] > * {
+    grid-column: 1 / -1 !important;
+  }
+  .caja-bottom { grid-template-columns: minmax(0, 1fr) !important; }
+  .caja-bottom > * { grid-column: 1 / -1 !important; }
+}
 </style>
 </head>
 <body class="bg-neutral-100 text-black min-h-screen pb-10">
@@ -236,7 +254,7 @@ section[data-sec="caja"]:not(.hide) {
     <button data-act="tab" data-v="compras" class="tab py-3 border-b-4">Compras</button>
     <button data-act="tab" data-v="gastos" class="tab py-3 border-b-4">Gastos</button>
     <button data-act="tab" data-v="reportes" class="tab py-3 border-b-4">Reportes</button>
-    <button data-act="tab" data-v="menu" class="tab py-3 border-b-4">Inventario</button>
+    <button data-act="tab" data-v="menu" class="tab py-3 border-b-4">Stock y precios</button>
     <button data-act="tab" data-v="rrhh" class="tab py-3 border-b-4 hide">RRHH</button>
     <button data-act="tab" data-v="config" class="tab py-3 border-b-4">Config</button>
   </nav>
@@ -889,104 +907,11 @@ section[data-sec="caja"]:not(.hide) {
   <!-- ============ VISTA INVENTARIO DE RESTAURANTE, RECETAS Y CATÁLOGO ============ -->
   <section data-sec="menu" class="hide grid gap-3">
     <div class="bg-white rounded-2xl border-2 border-black p-3 grid gap-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="font-extrabold text-base">📦 Inventario del Restaurante (Insumos y Rendimiento)</h2>
-          <p class="text-[11px] text-neutral-600">Define cuántas porciones rinde cada compra (ej. 1 kg Carne = 13 carnes) y controla el stock real.</p>
-        </div>
-        <button type="button" data-act="cargarInventarioBase" class="px-3 py-2 rounded-xl bg-amber-300 text-black border-2 border-black text-xs font-extrabold min-h-[40px]">
-          ✨ Plantilla Restaurante
-        </button>
+      <div>
+        <h2 class="font-extrabold text-base">🛒 Productos: stock disponible y precio de venta</h2>
+        <p class="text-[11px] text-neutral-600">Escribe el stock disponible de cada producto; Caja no deja vender más de lo que haya. Para cambiar un precio de venta se pide la contraseña de administrador.</p>
       </div>
-
-      <div class="bg-neutral-50 border-2 border-black/25 rounded-xl p-2.5 grid gap-2">
-        <div class="text-xs font-extrabold">➕ Nuevo insumo / materia prima</div>
-        <div class="grid grid-cols-2 gap-2">
-          <input id="invNombre" placeholder="Insumo (ej. Carne de hamburguesa)" class="col-span-2 border-2 border-black rounded-xl px-3 py-2.5 bg-white text-sm" />
-          <input id="invUnidadCompra" placeholder="Unidad compra (ej. kg, maple)" class="border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-xs" />
-          <input id="invUnidadUso" placeholder="Unidad porción (ej. carne, pan)" class="border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-xs" />
-          <label class="grid gap-0.5 text-[11px] font-bold">
-            <span>Rinde por 1 unidad compra:</span>
-            <input id="invRendimiento" type="number" min="0.1" step="0.5" inputmode="decimal" placeholder="Ej. 13" class="border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-sm" />
-          </label>
-          <label class="grid gap-0.5 text-[11px] font-bold">
-            <span>Stock inicial (en porciones):</span>
-            <input id="invStockInicial" type="number" min="0" step="1" inputmode="decimal" placeholder="Ej. 26" class="border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-sm" />
-          </label>
-        </div>
-        <button type="button" data-act="addInsumoInv" class="w-full py-2.5 rounded-xl bg-black text-yellow-400 font-extrabold text-xs">
-          Guardar insumo en inventario
-        </button>
-      </div>
-
-      <div class="bg-amber-50 border-2 border-black rounded-xl p-2.5 grid gap-2">
-        <div class="text-xs font-extrabold">📥 Ingresar compra al stock (conversión automática)</div>
-        <div class="grid grid-cols-3 gap-2">
-          <select id="selInvIngreso" class="col-span-2 border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-xs font-bold"></select>
-          <input id="cantInvIngreso" type="number" min="0.1" step="0.5" inputmode="decimal" placeholder="Cant. compra" class="border-2 border-black rounded-xl px-2.5 py-2.5 bg-white text-xs font-bold" />
-        </div>
-        <div id="previewConversionInv" class="text-[11px] font-extrabold text-emerald-900"></div>
-        <button type="button" data-act="ingresarStockInv" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white border-2 border-black font-extrabold text-xs">
-          + Sumar compra al stock disponible
-        </button>
-      </div>
-
-      <!-- Recetas de Producción Interna -->
-      <div class="bg-yellow-50 border-2 border-black rounded-xl p-2.5 grid gap-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-extrabold">👨‍🍳 Recetas de Producción Interna (Elaborados del día)</div>
-            <p class="text-[11px] text-neutral-700">Crea recetas de preparación y registra lo producido hoy.</p>
-          </div>
-          <button type="button" data-act="cargarRecetaCarneEjemplo" class="px-2.5 py-1.5 rounded-lg bg-black text-yellow-400 text-xs font-extrabold min-h-[38px]">
-            🍔 Cargar receta Carne 2 kg
-          </button>
-        </div>
-
-        <div class="bg-white border border-black/30 rounded-xl p-2.5 grid gap-2">
-          <div class="text-[11px] font-extrabold">1. Crear o editar receta de producción:</div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <select id="selRecetaProdDestino" class="col-span-2 border-2 border-black rounded-lg px-2 py-2 text-xs font-bold bg-white"></select>
-            <label class="grid gap-0.5 text-[10px] font-bold">
-              <span>Lote base de receta (ej. 2 kg):</span>
-              <input id="recetaProdLote" type="number" min="0.1" step="0.1" inputmode="decimal" value="2" class="border-2 border-black rounded-lg px-2 py-1.5 text-xs font-bold bg-white" />
-            </label>
-            <label class="grid gap-0.5 text-[10px] font-bold">
-              <span>Porciones que salen del lote (ej. 26):</span>
-              <input id="recetaProdRinde" type="number" min="1" step="1" inputmode="decimal" value="26" class="border-2 border-black rounded-lg px-2 py-1.5 text-xs font-bold bg-white" />
-            </label>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <select id="selIngredientePrep" class="flex-1 min-w-0 border-2 border-black rounded-lg px-2 py-2 text-xs font-bold bg-white"></select>
-            <input id="cantIngredientePrep" type="number" min="0.01" step="0.05" inputmode="decimal" placeholder="Cant." class="w-20 border-2 border-black rounded-lg px-2 py-2 text-xs font-bold text-right bg-white" />
-            <button type="button" data-act="addIngredientePrep" class="px-3 py-2 rounded-lg bg-yellow-400 text-black border-2 border-black text-xs font-extrabold min-h-[40px] shrink-0">+ Insumo</button>
-          </div>
-          <div id="listaIngredientesPrepDraft" class="flex flex-wrap gap-1"></div>
-          <button type="button" data-act="guardarRecetaProduccion" class="w-full py-2.5 rounded-lg bg-black text-yellow-400 font-extrabold text-xs">
-            💾 Guardar receta de producción
-          </button>
-        </div>
-
-        <div class="bg-white border border-black/30 rounded-xl p-2.5 grid gap-2">
-          <div class="text-[11px] font-extrabold">2. Registrar producción de hoy (descuenta insumos; porciones promedio o reales opcionales):</div>
-          <div class="grid grid-cols-3 gap-1.5">
-            <select id="selProduccionHoy" class="col-span-2 border-2 border-black rounded-lg px-2 py-2 text-xs font-bold bg-white"></select>
-            <input id="cantProduccionHoy" type="number" min="0.1" step="0.5" inputmode="decimal" value="2" placeholder="Lote (kg)" class="border-2 border-black rounded-lg px-2 py-2 text-xs font-bold text-right bg-white" />
-          </div>
-          <label class="flex items-center justify-between gap-2 text-[11px] font-bold text-neutral-700 bg-amber-50/80 border border-black/20 rounded-lg px-2.5 py-1.5">
-            <span>Porciones reales obtenidas hoy (opcional):</span>
-            <input id="porcionesRealesHoy" type="number" min="0" step="1" inputmode="numeric" placeholder="Prom." class="w-20 border-2 border-black rounded-lg px-2 py-1 text-xs font-extrabold text-right bg-white" />
-          </label>
-          <div id="previewProduccionHoy" class="text-[11px] font-bold text-emerald-900"></div>
-          <button type="button" data-act="ejecutarProduccionHoy" class="w-full py-2.5 rounded-lg bg-emerald-700 text-white border-2 border-black font-extrabold text-xs">
-            ✅ Producir hoy (descontar ingredientes y cargar porciones)
-          </button>
-        </div>
-
-        <div id="listaRecetasProduccion" class="grid gap-1.5"></div>
-      </div>
-
-      <div id="listaInventario" class="grid gap-2"></div>
+      <div id="v19Lista" class="grid gap-2"></div>
     </div>
 
     <div class="bg-white rounded-2xl border-2 border-black p-3 grid gap-2">
@@ -1453,7 +1378,7 @@ const MENU_DEFAULT = [
   { id: 2,  nombre: 'Hamburguesa Doble',   precio: 27, cat: 'comida', activo: true },
   { id: 3,  nombre: 'Hamburguesa Triple',  precio: 32, cat: 'comida', activo: true },
   { id: 4,  nombre: 'Lomito',              precio: 27, cat: 'comida', activo: true },
-  { id: 5,  nombre: 'Lomito Doble',        precio: 35, cat: 'comida', activo: true },
+  { id: 5,  nombre: 'Lomito Doble',        precio: 32, cat: 'comida', activo: true },
   { id: 6,  nombre: 'Salchipapa',          precio: 15, cat: 'comida', activo: true },
   { id: 7,  nombre: 'Económico de Pollo',  precio: 17, cat: 'comida', activo: true },
   { id: 8,  nombre: 'Cuarto de Pollo',     precio: 28, cat: 'comida', activo: true },
@@ -3819,8 +3744,6 @@ const RECETAS_DEFAULT = {
   1: [{ invId: 'inv_carne', cant: 1 }, { invId: 'inv_pan', cant: 1 }, { invId: 'inv_huevo', cant: 1 }],
   2: [{ invId: 'inv_carne', cant: 2 }, { invId: 'inv_pan', cant: 1 }, { invId: 'inv_huevo', cant: 2 }],
   3: [{ invId: 'inv_carne', cant: 3 }, { invId: 'inv_pan', cant: 1 }, { invId: 'inv_huevo', cant: 2 }],
-  4: [{ invId: 'inv_lomito', cant: 1 }, { invId: 'inv_pan', cant: 1 }, { invId: 'inv_huevo', cant: 1 }],
-  5: [{ invId: 'inv_lomito', cant: 2 }, { invId: 'inv_pan', cant: 1 }, { invId: 'inv_huevo', cant: 2 }],
   6: [{ invId: 'inv_papa', cant: 1 }]
 };
 
@@ -6110,7 +6033,7 @@ const V10_RECETAS = {
   4:  [{ invId: 'inv_lomito', cant: 1 }, { invId: 'inv_pan_lomito', cant: 1 }, { invId: 'inv_huevo', cant: 1 }],
   5:  [{ invId: 'inv_lomito', cant: 2 }, { invId: 'inv_pan_lomito', cant: 1 }, { invId: 'inv_huevo', cant: 2 }],
   7:  [{ invId: 'inv_pierna', cant: 1 }],                                   // Económico = eco pierna = 1 pierna
-  16: [{ invId: 'inv_pollo_pecho', cant: 4 }, { invId: 'inv_pollo_ala', cant: 4 }, { invId: 'inv_pierna', cant: 4 }, { invId: 'inv_contra_pierna', cant: 4 }], // Pollo entero
+  16: [{ invId: 'inv_pollo_pecho', cant: 2 }, { invId: 'inv_pollo_ala', cant: 2 }, { invId: 'inv_pierna', cant: 2 }, { invId: 'inv_contra_pierna', cant: 2 }], // Pollo entero
   17: [{ invId: 'inv_milanesa_carne', cant: 1 }],
   18: [{ invId: 'inv_milanesa_pollo', cant: 1 }],
   19: [{ invId: 'inv_milanesa_carne', cant: 1 }, { invId: 'inv_milanesa_pollo', cant: 1 }] // Mixta
@@ -7342,6 +7265,486 @@ setTimeout(() => {
   v10MontarConversionIngreso();
   render();
 }, 1500);
+
+/* ---------- 17. Lomito doble a Bs 32, precios de insumos con clave y vista sin superposiciones ---------- */
+
+// Migración única: el Lomito Doble pasa a Bs 32 en el menú guardado (corrige el precio de 35)
+(function v17MigrarLomitoDoble() {
+  if (DB.get('sabor_mig_lomito_doble_32', false) === true) return;
+  const intentar = () => {
+    const actual = DB.get('sabor_menu', null);
+    if (!Array.isArray(actual) || !actual.length) return false; // aún no llega el menú
+    const idx = actual.findIndex(p => p.id === 5 || /lomito doble/i.test(p.nombre || ''));
+    if (idx >= 0 && Number(actual[idx].precio) !== 32) {
+      DB.set('sabor_menu', actual.map((p, i) => i === idx ? { ...p, precio: 32 } : p));
+      if (typeof renderMenu === 'function') renderMenu();
+    }
+    DB.set('sabor_mig_lomito_doble_32', true);
+    return true;
+  };
+  if (intentar()) return;
+  const t = setInterval(() => { if (intentar()) clearInterval(t); }, 1500);
+})();
+
+/* ----- Modal genérico ----- */
+let v17Ctx = null;
+
+function v17CerrarModal() {
+  document.getElementById('v17Modal')?.remove();
+  v17Ctx = null;
+}
+
+function v17Abrir(html) {
+  let el = document.getElementById('v17Modal');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'v17Modal';
+    el.className = 'fixed inset-0 z-[70] bg-black/80 flex items-end sm:items-center justify-center p-3';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div class="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border-4 border-black p-4 grid gap-3">${html}</div>`;
+  return el;
+}
+
+/* ----- Clave de administrador (ventana propia, no prompt()) ----- */
+function v17PedirClave(motivo, onOk) {
+  v17Ctx = { tipo: 'clave', onOk };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🔐 Contraseña de administrador</h2>
+    <p class="text-sm text-neutral-700">${esc(motivo)}</p>
+    <input id="v17Clave" type="password" autocomplete="off" placeholder="Contraseña" class="border-2 border-black rounded-xl px-3 py-3 text-base font-bold bg-white" />
+    <div id="v17Err" class="text-xs font-extrabold text-red-700 min-h-[16px]"></div>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+      <button type="button" data-act="v17ValidarClave" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Aceptar</button>
+    </div>`);
+  setTimeout(() => document.getElementById('v17Clave')?.focus(), 50);
+}
+
+function v17ValidarClave() {
+  const valor = document.getElementById('v17Clave')?.value || '';
+  if (valor !== CLAVE_ADMIN) {
+    const err = document.getElementById('v17Err');
+    if (err) err.textContent = '❌ Contraseña incorrecta';
+    return;
+  }
+  const cb = v17Ctx && v17Ctx.onOk;
+  v17CerrarModal();
+  if (cb) cb();
+}
+
+/* ----- Precio de un insumo ----- */
+function v17PrecioUno(invId) {
+  const it = obtenerInventario().find(x => x.id === invId);
+  if (!it) return;
+  v17PedirClave(`Cambiar precio de "${it.nombre}"`, () => v17AbrirPrecioUno(invId));
+}
+
+function v17AbrirPrecioUno(invId) {
+  const it = obtenerInventario().find(x => x.id === invId);
+  if (!it) return;
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  const actual = r2(costos[invId] || 0);
+  v17Ctx = { tipo: 'uno', invId };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">💲 ${esc(it.nombre)}</h2>
+    <p class="text-sm text-neutral-700">Precio por ${esc(it.unidadUso)} (Bs). Precio actual: <b>${bs(actual)}</b></p>
+    <input id="v17PrecioUno" type="number" min="0" step="0.5" inputmode="decimal" value="${actual}" class="border-2 border-black rounded-xl px-3 py-3 text-base font-extrabold text-right bg-white" />
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+      <button type="button" data-act="v17GuardarUno" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Guardar precio</button>
+    </div>`);
+}
+
+function v17GuardarUno() {
+  const invId = v17Ctx && v17Ctx.invId;
+  if (!invId) return;
+  const val = parseFloat(String(document.getElementById('v17PrecioUno')?.value || '').replace(',', '.'));
+  if (isNaN(val) || val < 0) return toast('Precio no válido');
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  costos[invId] = r2(val);
+  DB.set('sabor_costos_insumos', costos);
+  const it = obtenerInventario().find(x => x.id === invId);
+  v17CerrarModal();
+  v17Refrescar();
+  toast(`Precio de ${it ? it.nombre : 'insumo'}: ${bs(val)} ✅`);
+}
+
+/* ----- Modificar precios de todos los insumos a la vez ----- */
+function v17AbrirPreciosTodos() {
+  v17PedirClave('Modificar precios de insumos', () => {
+    const inv = obtenerInventario();
+    const costos = DB.get('sabor_costos_insumos', {}) || {};
+    v17Ctx = { tipo: 'todos' };
+    v17Abrir(`
+      <h2 class="font-extrabold text-lg">💲 Modificar precios de insumos</h2>
+      <p class="text-[11px] text-neutral-600">Cambia los precios que necesites y guarda. Solo se actualizan los que cambien.</p>
+      <div class="grid gap-1.5">
+        ${inv.map(it => `
+          <div class="flex items-center justify-between gap-2 border-2 border-black/25 rounded-lg p-2">
+            <div class="min-w-0">
+              <div class="text-sm font-extrabold truncate">${esc(it.nombre)}</div>
+              <div class="text-[11px] text-neutral-600">Bs por ${esc(it.unidadUso)}</div>
+            </div>
+            <input type="number" min="0" step="0.5" inputmode="decimal" value="${r2(costos[it.id] || 0)}" data-v17-precio="${esc(it.id)}" class="w-28 border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold text-right bg-white" />
+          </div>`).join('') || '<p class="text-xs text-neutral-500">No hay insumos cargados.</p>'}
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+        <button type="button" data-act="v17GuardarTodos" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Guardar precios</button>
+      </div>`);
+  });
+}
+
+function v17GuardarTodos() {
+  const costos = DB.get('sabor_costos_insumos', {}) || {};
+  const inputs = document.querySelectorAll('[data-v17-precio]');
+  const nuevos = {};
+  for (const inp of inputs) {
+    const val = parseFloat(String(inp.value).replace(',', '.'));
+    if (isNaN(val) || val < 0) return toast('Hay un precio no válido; revísalo antes de guardar');
+    nuevos[inp.dataset.v17Precio] = r2(val);
+  }
+  let cambios = 0;
+  Object.keys(nuevos).forEach(id => {
+    if (nuevos[id] !== r2(costos[id] || 0)) { costos[id] = nuevos[id]; cambios++; }
+  });
+  if (!cambios) { v17CerrarModal(); return toast('No hubo cambios'); }
+  DB.set('sabor_costos_insumos', costos);
+  v17CerrarModal();
+  v17Refrescar();
+  toast(`${cambios} precio(s) actualizado(s) ✅`);
+}
+
+function v17Refrescar() {
+  if (typeof v15RenderListado === 'function') v15RenderListado();
+  if (typeof v10RenderPanelInv === 'function') v10RenderPanelInv();
+}
+
+// Reemplaza los prompt() antiguos de precio por la ventana de clave + precio
+v15CambiarPrecio = function (invId) { v17PrecioUno(invId); };
+
+// Agrega el botón de modificar precios en el listado de inventario
+const v17ListadoBase = v15RenderListado;
+v15RenderListado = function () {
+  v17ListadoBase();
+  const box = document.getElementById('v15ListadoInv');
+  const card = box && box.firstElementChild;
+  if (!card) return;
+  card.insertAdjacentHTML('afterbegin', `
+    <div class="flex justify-end">
+      <button id="v17BtnPrecios" type="button" data-act="v17PreciosTodos" class="px-3 py-2 rounded-xl bg-yellow-400 text-black border-2 border-black text-xs font-extrabold min-h-[40px]">💲 Modificar precios de insumos</button>
+    </div>`);
+};
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act^="v17"]');
+  if (!b) return;
+  switch (b.dataset.act) {
+    case 'v17PreciosTodos': return v17AbrirPreciosTodos();
+    case 'v17ValidarClave': return v17ValidarClave();
+    case 'v17GuardarUno': return v17GuardarUno();
+    case 'v17GuardarTodos': return v17GuardarTodos();
+    case 'v17Cancelar': return v17CerrarModal();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target && e.target.id === 'v17Clave') v17ValidarClave();
+});
+
+
+
+/* ---------- 18. Recetas corregidas: pollo entero = 2 de cada pieza; lomitos con pan de lomito ---------- */
+(function v18RecetasCorregidas() {
+  if (DB.get('sabor_mig_recetas_v18', false) === true) return;
+  const IDS = [4, 5, 16];
+  const intentar = () => {
+    const actual = DB.get('sabor_menu', null);
+    if (!Array.isArray(actual) || !actual.length) return false; // aún no llega el menú
+    let cambio = false;
+    const copia = actual.map(p => {
+      if (!IDS.includes(p.id) || !V10_RECETAS[p.id]) return p;
+      const deseada = V10_RECETAS[p.id];
+      if (JSON.stringify(p.receta || null) === JSON.stringify(deseada)) return p;
+      cambio = true;
+      return { ...p, receta: deseada };
+    });
+    if (cambio) {
+      DB.set('sabor_menu', copia);
+      if (typeof renderMenu === 'function') renderMenu();
+    }
+    DB.set('sabor_mig_recetas_v18', true);
+    return true;
+  };
+  if (intentar()) return;
+  const t = setInterval(() => { if (intentar()) clearInterval(t); }, 1500);
+})();
+
+/* ---------- 19. Módulo de inventario reemplazado por stock disponible y precio de venta por producto ---------- */
+
+// El módulo de inventario deja de mostrarse y de bloquear o descontar ventas
+v10MontarPanelInv = function () {};
+v10RenderPanelInv = function () {};
+v15MontarListado = function () {};
+v15RenderListado = function () {};
+renderInventario = function () {};
+sincronizarSelectorComprasInventario = function () {};
+sumarCompraAInventario = function () {};
+revertirCompraDeInventario = function () {};
+v10Faltantes = function () { return []; };
+document.getElementById('v10PanelInv')?.remove();
+document.getElementById('v15ListadoInv')?.remove();
+
+// Stock por producto: si el producto no tiene stock cargado, no se controla
+function v19FaltaStock(items) {
+  const need = {};
+  (items || []).forEach(i => { need[String(i.id)] = (need[String(i.id)] || 0) + Number(i.cant || 0); });
+  for (const id of Object.keys(need)) {
+    const p = (menu || []).find(m => String(m.id) === id);
+    if (!p || typeof p.stock !== 'number') continue;
+    if (v10ProductoSinStock(p)) continue;
+    if (need[id] > p.stock + 1e-9) return `Sin stock de ${p.nombre}: disponibles ${p.stock}`;
+  }
+  return null;
+}
+
+v10PuedeAgregar = function (id, extra = 1) {
+  const err = v19FaltaStock(v10ItemsCarrito().concat([{ id, cant: extra }]));
+  if (err) { toast(err); return false; }
+  return true;
+};
+
+const v19CobrarBase = cobrar;
+cobrar = function () {
+  if (carrito.length) {
+    const err = v19FaltaStock(v10ItemsCarrito());
+    if (err) return toast(err);
+  }
+  return v19CobrarBase();
+};
+
+// Al vender se descuenta el stock del producto
+descontarInventarioPorVenta = function (itemsVendidos) {
+  if (!Array.isArray(itemsVendidos) || !itemsVendidos.length) return;
+  let cambio = false;
+  itemsVendidos.forEach(it => {
+    const p = (menu || []).find(m => m.id === it.id) || (menu || []).find(m => m.nombre === it.nombre);
+    if (p && typeof p.stock === 'number') {
+      p.stock = Math.max(0, p.stock - Number(it.cant || 0));
+      cambio = true;
+    }
+  });
+  if (cambio) {
+    DB.set('sabor_menu', menu);
+    v19Render();
+  }
+};
+
+/* ----- Listado de productos: stock y precio de venta ----- */
+function v19Render() {
+  const box = document.getElementById('v19Lista');
+  if (!box) return;
+  const cats = (typeof obtenerCategorias === 'function') ? obtenerCategorias() : [];
+  const nombreCat = id => { const c = cats.find(x => x.id === id); return c ? c.nombre : (id || 'Sin categoría'); };
+  const prods = [...(menu || [])].sort((a, b) =>
+    String(a.cat || '').localeCompare(String(b.cat || '')) || String(a.nombre || '').localeCompare(String(b.nombre || '')));
+  box.innerHTML = prods.length ? prods.map(p => {
+    const tieneStock = typeof p.stock === 'number';
+    const agotado = tieneStock && p.stock <= 0;
+    return `
+      <div class="flex items-center justify-between gap-2 border-2 ${agotado ? 'border-red-600 bg-red-50' : 'border-black/25'} rounded-xl p-2.5">
+        <div class="min-w-0">
+          <div class="font-extrabold text-sm truncate">${esc(p.nombre)}</div>
+          <div class="text-[11px] text-neutral-600">${esc(nombreCat(p.cat))} · Precio de venta: <b>${bs(p.precio)}</b></div>
+        </div>
+        <div class="flex items-end gap-1.5 shrink-0">
+          <label class="grid gap-0.5 text-[10px] font-bold text-center"><span>Stock disponible</span>
+            <input type="number" min="0" step="1" inputmode="numeric" value="${tieneStock ? p.stock : ''}" placeholder="Sin cargar" data-v19-stock="${p.id}" class="w-24 border-2 border-black rounded-lg px-2 py-1.5 text-sm font-extrabold text-right bg-white" />
+          </label>
+          <button type="button" data-act="v19Precio" data-id="${p.id}" class="px-2.5 py-2 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px]">🔒 Precio</button>
+        </div>
+      </div>`;
+  }).join('') : '<p class="text-xs text-neutral-500">No hay productos en el menú.</p>';
+}
+
+const v19RenderMenuBase = renderMenu;
+renderMenu = function () {
+  v19RenderMenuBase();
+  v19Render();
+};
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.dataset || t.dataset.v19Stock === undefined) return;
+  const p = (menu || []).find(m => String(m.id) === t.dataset.v19Stock);
+  if (!p) return;
+  const txt = String(t.value).trim();
+  if (txt === '') {
+    delete p.stock;
+  } else {
+    const n = Math.floor(Number(txt.replace(',', '.')));
+    if (isNaN(n) || n < 0) return toast('Stock no válido');
+    p.stock = n;
+  }
+  DB.set('sabor_menu', menu);
+  v19Render();
+  toast(txt === '' ? `Stock de ${p.nombre}: sin control` : `Stock de ${p.nombre}: ${p.stock} ✅`);
+});
+
+/* ----- Precio de venta: requiere contraseña de administrador ----- */
+function v19PedirPrecio(id) {
+  const p = (menu || []).find(m => m.id === id);
+  if (!p) return;
+  v17PedirClave(`Cambiar precio de venta de "${p.nombre}"`, () => v19AbrirPrecio(id));
+}
+
+function v19AbrirPrecio(id) {
+  const p = (menu || []).find(m => m.id === id);
+  if (!p) return;
+  v17Ctx = { tipo: 'precioVenta', id };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">💲 Precio de venta: ${esc(p.nombre)}</h2>
+    <p class="text-sm text-neutral-700">Precio actual: <b>${bs(p.precio)}</b></p>
+    <input id="v19PrecioInput" type="number" min="0" step="0.5" inputmode="decimal" value="${Number(p.precio) || 0}" class="border-2 border-black rounded-xl px-3 py-3 text-base font-extrabold text-right bg-white" />
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+      <button type="button" data-act="v19GuardarPrecio" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Guardar precio</button>
+    </div>`);
+}
+
+function v19GuardarPrecio() {
+  if (!v17Ctx || v17Ctx.tipo !== 'precioVenta') return;
+  const id = v17Ctx.id;
+  const val = parseFloat(String(document.getElementById('v19PrecioInput')?.value || '').replace(',', '.'));
+  if (isNaN(val) || val < 0) return toast('Precio no válido');
+  const p = (menu || []).find(m => m.id === id);
+  if (!p) { v17CerrarModal(); return; }
+  p.precio = r2(val);
+  DB.set('sabor_menu', menu);
+  v17CerrarModal();
+  v19Render();
+  if (typeof render === 'function') render();
+  toast(`Precio de ${p.nombre}: ${bs(p.precio)} ✅`);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v19Precio"], [data-act="v19GuardarPrecio"]');
+  if (!b) return;
+  if (b.dataset.act === 'v19Precio') v19PedirPrecio(Number(b.dataset.id));
+  else v19GuardarPrecio();
+});
+
+setTimeout(v19Render, 1600);
+
+
+/* ---------- 20. Stock obligatorio en Caja y precios actualizados (soda popular Bs 8, lomito doble Bs 32) ---------- */
+
+// Ya no hay excepciones de "venta sin stock": Caja valida siempre el stock cargado
+v10ProductoSinStock = function () { return false; };
+v10SinStockGeneral = function () { return false; };
+v10ToggleSinStock = function () { toast('Caja valida siempre el stock cargado en Stock y precios'); };
+v10ToggleSinStockGeneral = function () { toast('Caja valida siempre el stock cargado en Stock y precios'); };
+
+// Sin stock cargado = 0 disponibles
+function v20Disp(p) { return typeof p.stock === 'number' ? p.stock : Infinity; }
+
+v19FaltaStock = function (items) {
+  const need = {};
+  (items || []).forEach(i => { need[String(i.id)] = (need[String(i.id)] || 0) + Number(i.cant || 0); });
+  for (const id of Object.keys(need)) {
+    const p = (menu || []).find(m => String(m.id) === id);
+    if (!p) continue;
+    const disp = v20Disp(p);
+    if (need[id] > disp + 1e-9) return disp > 0 ? `Solo quedan ${disp} de ${p.nombre}` : `Sin stock de ${p.nombre}`;
+  }
+  return null;
+};
+
+// Bloquea al agregar desde el catálogo, con "+" del carrito y al cobrar
+const v20AddItemBase = addItem;
+addItem = function (id, abrirNota = false) {
+  const p = (menu || []).find(x => x.id === id);
+  if (p) {
+    const en = carrito.filter(x => x.id === id).reduce((s, x) => s + Number(x.cant || 0), 0);
+    const err = v19FaltaStock([{ id, cant: en + 1 }]);
+    if (err) return toast(err);
+  }
+  return v20AddItemBase(id, abrirNota);
+};
+
+const v20CambiarBase = cambiar;
+cambiar = function (id, d) {
+  if (d > 0) {
+    const p = (menu || []).find(x => x.id === id);
+    if (p) {
+      const en = carrito.filter(x => x.id === id).reduce((s, x) => s + Number(x.cant || 0), 0);
+      const err = v19FaltaStock([{ id, cant: en + d }]);
+      if (err) return toast(err);
+    }
+  }
+  return v20CambiarBase(id, d);
+};
+
+// Migración única de precios en el menú guardado (no toca el resto de productos)
+(function v20PreciosActualizados() {
+  if (DB.get('sabor_mig_precios_v21', false) === true) return;
+  const intentar = () => {
+    const actual = DB.get('sabor_menu', null);
+    if (!Array.isArray(actual) || !actual.length) return false; // aún no llega el menú
+    let cambios = 0, sodaEncontrada = false;
+    const copia = actual.map(p => {
+      const nombre = String(p.nombre || '');
+      let precio = null;
+      if (/(gaseosa|soda)/i.test(nombre) && /popular/i.test(nombre)) { precio = 8; sodaEncontrada = true; }
+      if (/lomito/i.test(nombre) && /doble/i.test(nombre)) precio = 32;
+      if (precio === null || Number(p.precio) === precio) return p;
+      cambios++;
+      return { ...p, precio };
+    });
+    if (cambios) {
+      DB.set('sabor_menu', copia);
+      if (typeof renderMenu === 'function') renderMenu();
+      if (typeof render === 'function') render();
+    }
+    if (!sodaEncontrada) toast('No encontré "Gaseosa popular" en el menú; revisa el nombre del producto');
+    DB.set('sabor_mig_precios_v21', true);
+    return true;
+  };
+  if (intentar()) return;
+  const t = setInterval(() => { if (intentar()) clearInterval(t); }, 1500);
+})();
+
+
+/* ---------- 22. Precios fijos de gaseosa popular (Bs 8) y lomito doble (Bs 32) ---------- */
+// El menú de la nube puede llegar después de la migración y pisar el precio; por eso se verifica
+// durante los primeros 2 minutos después de abrir la app.
+(function v22PreciosFijos() {
+  let vueltas = 0;
+  const t = setInterval(() => {
+    vueltas++;
+    const actual = DB.get('sabor_menu', null);
+    if (Array.isArray(actual) && actual.length) {
+      let cambio = false;
+      const copia = actual.map(p => {
+        const nombre = String(p.nombre || '');
+        let precio = null;
+        if (/(gaseosa|soda)/i.test(nombre) && /popular/i.test(nombre)) precio = 8;
+        if (/lomito/i.test(nombre) && /doble/i.test(nombre)) precio = 32;
+        if (precio === null || Number(p.precio) === precio) return p;
+        cambio = true;
+        return { ...p, precio };
+      });
+      if (cambio) {
+        DB.set('sabor_menu', copia);
+        if (typeof renderMenu === 'function') renderMenu();
+        if (typeof render === 'function') render();
+      }
+    }
+    if (vueltas >= 60) clearInterval(t);
+  }, 2000);
+})();
+
 
 </script>
 </body>
