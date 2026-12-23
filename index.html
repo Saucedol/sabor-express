@@ -1189,7 +1189,7 @@ const MI_DISPOSITIVO_ID = LS.get('sabor_device_id', null) || (() => {
   LS.set('sabor_device_id', id);
   return id;
 })();
-const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k === 'sabor_turno' || k === 'sabor_rrhh' || k === 'sabor_costos_insumos' || k === 'sabor_precios_pendientes' || k === 'sabor_cfg_sin_stock' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
+const SYNC_KEY = k => k === 'sabor_categorias' || k === 'sabor_menu' || k === 'sabor_ingr_v25' || k === 'sabor_inventario' || k === 'sabor_recetas_prod' || k === 'sabor_pedidos' || k === 'sabor_historico' || k === 'sabor_cierres' || k === 'sabor_compras' || k === 'sabor_pagos_personal' || k === 'sabor_contactos_compras' || k === 'sabor_foto_perfil' || k === 'sabor_saldos_iniciales' || k === 'sabor_auth_caja' || k === 'sabor_alertas_precio' || k === 'sabor_sesion_caja' || k === 'sabor_turno' || k === 'sabor_rrhh' || k === 'sabor_costos_insumos' || k === 'sabor_precios_pendientes' || k === 'sabor_cfg_sin_stock' || k.startsWith('sabor_caja_') || k.startsWith('sabor_conteo_');
 
 const MEM = {};
 const colaFirebase = {};
@@ -4681,7 +4681,9 @@ function cambiarItemPedidoHistorial(pedidoId, idxItem, delta) {
     const items = (p.items || []).map((it, idx) => idx === idxItem ? { ...it, cant: it.cant + delta } : it).filter(it => it.cant > 0);
     const nuevoTotal = Calc.subtotalItems(items);
     const tieneComida = items.some(esItemComida);
-    const pasaACocina = (delta > 0 && tieneComida) ? 'pendiente' : p.estado;
+    const itCambiado = p.items && p.items[idxItem];
+    const cambioEsComida = itCambiado ? esItemComida(itCambiado) : true;
+    const pasaACocina = (delta > 0 && cambioEsComida) ? 'pendiente' : p.estado;
     return {
       ...p,
       _updatedAt: Date.now(),
@@ -4690,7 +4692,7 @@ function cambiarItemPedidoHistorial(pedidoId, idxItem, delta) {
       subtotalOriginal: nuevoTotal,
       precioManual: false,
       estado: pasaACocina,
-      modificadoEnCocina: true,
+      modificadoEnCocina: cambioEsComida ? true : !!p.modificadoEnCocina,
       ultimaModificacion: `Ítems modificados (${horaLocal(new Date())})`
     };
   });
@@ -4719,7 +4721,7 @@ function agregarProductoAPedidoHistorial(pedidoId, prodId) {
       subtotalOriginal: nuevoTotal,
       precioManual: false,
       estado: pasaACocina,
-      modificadoEnCocina: true,
+      modificadoEnCocina: esItemComida(prod) ? true : !!p.modificadoEnCocina,
       ultimaModificacion: `Se agregó ${prod.nombre} (${horaLocal(new Date())})`
     };
   });
@@ -8321,6 +8323,469 @@ document.addEventListener('click', e => {
   else v24ContinuarMixto();
 });
 
+
+/* ---------- 25. Insumos, recetas y disponible por producto (Caja) ---------- */
+const V25_INSUMOS = [
+  { id: 'carne_lomito', nombre: 'Carne de lomito' },
+  { id: 'pan_lomito', nombre: 'Pan de lomito' },
+  { id: 'carne_hamb', nombre: 'Carne de hamburguesa' },
+  { id: 'pan_hamb', nombre: 'Pan de hamburguesa' },
+  { id: 'huevo', nombre: 'Huevo' }
+];
+const V25_PIEZAS = [
+  { id: 'pecho', nombre: 'Pollo: pecho' },
+  { id: 'ala', nombre: 'Pollo: ala' },
+  { id: 'pierna', nombre: 'Pollo: pierna' },
+  { id: 'contra', nombre: 'Pollo: contra pierna' }
+];
+// Recetas por producto (id del menú). Cada unidad vendida descuenta estas cantidades.
+const V25_RECETAS = {
+  1: [{ i: 'carne_hamb', c: 1 }, { i: 'pan_hamb', c: 1 }, { i: 'huevo', c: 1 }],          // Hamburguesa clásica
+  2: [{ i: 'carne_hamb', c: 2 }, { i: 'pan_hamb', c: 1 }, { i: 'huevo', c: 2 }],          // Hamburguesa doble
+  4: [{ i: 'carne_lomito', c: 1 }, { i: 'pan_lomito', c: 1 }, { i: 'huevo', c: 1 }],      // Lomito
+  5: [{ i: 'carne_lomito', c: 2 }, { i: 'pan_lomito', c: 1 }, { i: 'huevo', c: 2 }],      // Lomito doble
+  7: [{ i: 'pierna', c: 1 }],                                                               // Económico de pollo
+  9: [{ i: 'pecho', c: 1 }, { i: 'ala', c: 1 }, { i: 'pierna', c: 1 }, { i: 'contra', c: 1 }], // Medio pollo
+  16: [{ i: 'pecho', c: 2 }, { i: 'ala', c: 2 }, { i: 'pierna', c: 2 }, { i: 'contra', c: 2 }] // Pollo entero
+};
+const V25_CUARTO = 8;
+const V25_OPC_CUARTO = [['pecho', 'ala'], ['pierna', 'contra']];
+
+function v25Stock() {
+  const s = DB.get('sabor_ingr_v25', {});
+  return (s && typeof s === 'object') ? s : {};
+}
+function v25Show(v) { return typeof v === 'number' ? v : '—'; }
+function v25Nombre(id) {
+  const x = V25_INSUMOS.find(z => z.id === id) || V25_PIEZAS.find(z => z.id === id);
+  return x ? x.nombre : id;
+}
+
+// Simula una venta sobre una copia del stock. Sin stock cargado = sin control; 0 = bloqueado.
+function v25Simular(items) {
+  const s = Object.assign({}, v25Stock());
+  const usoProd = {};
+  const puede = (id, q) => typeof s[id] !== 'number' || s[id] + 1e-9 >= q;
+  const usa = (id, q) => { if (typeof s[id] === 'number') s[id] = r2(s[id] - q); };
+  for (const it of items || []) {
+    const pid = Number(it.id);
+    const cant = Math.round(Number(it.cant || 0));
+    for (let k = 0; k < cant; k++) {
+      if (V25_RECETAS[pid]) {
+        const falta = V25_RECETAS[pid].find(r => !puede(r.i, r.c));
+        if (falta) return { ok: false, msg: `Sin stock de ${v25Nombre(falta.i)} para ${it.nombre || 'este producto'}` };
+        V25_RECETAS[pid].forEach(r => usa(r.i, r.c));
+      } else if (pid === V25_CUARTO) {
+        const op = V25_OPC_CUARTO.find(o => o.every(pz => puede(pz, 1)));
+        if (!op) return { ok: false, msg: 'Sin piezas de pollo para cuarto de pollo' };
+        op.forEach(pz => usa(pz, 1));
+      } else {
+        const p = (menu || []).find(m => m.id === pid);
+        if (p && typeof p.stock === 'number') {
+          const usado = usoProd[pid] || 0;
+          if (usado + 1 > p.stock) return { ok: false, msg: p.stock > 0 ? `Solo quedan ${p.stock} de ${p.nombre}` : `Sin stock de ${p.nombre}` };
+          usoProd[pid] = usado + 1;
+        }
+      }
+    }
+  }
+  return { ok: true, s, usoProd };
+}
+
+// Disponible de un producto según sus insumos (lo que se puede vender todavía)
+function v25Disponible(p) {
+  const s = v25Stock();
+  const cuenta = v => (typeof s[v] === 'number' ? s[v] : Infinity);
+  if (V25_RECETAS[p.id]) return Math.min(...V25_RECETAS[p.id].map(r => Math.floor(cuenta(r.i) / r.c)));
+  if (p.id === V25_CUARTO) return Math.max(...V25_OPC_CUARTO.map(([a, b]) => Math.min(cuenta(a), cuenta(b))));
+  return typeof p.stock === 'number' ? p.stock : Infinity;
+}
+
+// Reemplaza el control anterior: ahora valida con insumos y recetas
+v19FaltaStock = function (items) {
+  const r = v25Simular(items);
+  return r.ok ? null : r.msg;
+};
+
+// La validación de cada agregado revisa todo el carrito, no solo el producto tocado
+const v25AddItemBase = addItem;
+addItem = function (id, abrirNota = false) {
+  const err = v25Simular(v10ItemsCarrito().concat([{ id, cant: 1 }])).msg;
+  if (err) return toast(err);
+  return v25AddItemBase(id, abrirNota);
+};
+const v25CambiarBase = cambiar;
+cambiar = function (id, d) {
+  if (d > 0) {
+    const err = v25Simular(v10ItemsCarrito().concat([{ id, cant: d }])).msg;
+    if (err) return toast(err);
+  }
+  return v25CambiarBase(id, d);
+};
+
+// Al cobrar se descuentan insumos y, para productos sin receta, el stock del producto
+descontarInventarioPorVenta = function (itemsVendidos) {
+  if (!Array.isArray(itemsVendidos) || !itemsVendidos.length) return;
+  const r = v25Simular(itemsVendidos);
+  if (!r.ok) return;
+  DB.set('sabor_ingr_v25', r.s);
+  let cambioMenu = false;
+  Object.keys(r.usoProd).forEach(pid => {
+    const p = (menu || []).find(m => String(m.id) === pid);
+    if (p && typeof p.stock === 'number') { p.stock = Math.max(0, p.stock - r.usoProd[pid]); cambioMenu = true; }
+  });
+  if (cambioMenu) DB.set('sabor_menu', menu);
+  v25Refrescar();
+};
+
+function v25Refrescar() {
+  v19Render();
+  if (typeof renderCatalogo === 'function') renderCatalogo();
+}
+
+/* ----- Panel de insumos y listado de productos (Stock y precios) ----- */
+v19Render = function () {
+  const box = document.getElementById('v19Lista');
+  if (!box) return;
+  const s = v25Stock();
+  let panel = document.getElementById('v25Panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'v25Panel';
+    panel.className = 'grid gap-2.5';
+    box.before(panel);
+  }
+  panel.innerHTML = `
+    <div class="bg-amber-50 border-2 border-black rounded-xl p-2.5 grid gap-2">
+      <div class="text-xs font-extrabold">🧾 Insumos en stock</div>
+      <p class="text-[11px] text-neutral-600">Escribe lo que hay. Vacío = sin control. Al vender se descuenta solo.</p>
+      <div class="grid grid-cols-2 gap-2">
+        ${V25_INSUMOS.map(i => `
+          <label class="grid gap-0.5 text-[11px] font-bold"><span>${esc(i.nombre)}</span>
+            <input type="number" min="0" step="${i.id === 'papa_kg' ? '0.1' : '1'}" inputmode="decimal" value="${typeof s[i.id] === 'number' ? s[i.id] : ''}" placeholder="Sin cargar" data-v25-ing="${i.id}" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold text-right bg-white" />
+          </label>`).join('')}
+      </div>
+      <div class="bg-white border-2 border-black rounded-xl p-2.5 grid gap-2">
+        <div class="text-xs font-extrabold">🍗 Pollo frito</div>
+        <div class="flex items-end gap-2">
+          <label class="grid gap-0.5 text-[11px] font-bold flex-1"><span>Pollos enteros en stock</span>
+            <input id="v25Pollos" type="number" min="0" step="1" inputmode="numeric" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold bg-white" />
+          </label>
+          <button type="button" data-act="v25CargarPollos" class="px-3 py-2 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px]">Cargar</button>
+        </div>
+        <div class="grid grid-cols-4 gap-1 text-center text-[11px]">
+          ${V25_PIEZAS.map(pz => `<div class="border border-black/25 rounded-lg p-1"><div class="font-bold">${esc(pz.nombre.replace('Pollo: ', ''))}</div><div class="font-extrabold text-sm">${v25Show(s[pz.id])}</div></div>`).join('')}
+        </div>
+        <p class="text-[10px] text-neutral-600">1 pollo entero = 2 de cada presa. Medio pollo = 1 de cada presa.</p>
+      </div>
+    </div>`;
+
+  const cats = (typeof obtenerCategorias === 'function') ? obtenerCategorias() : [];
+  const nombreCat = id => { const c = cats.find(x => x.id === id); return c ? c.nombre : (id || 'Sin categoría'); };
+  const prods = [...(menu || [])].sort((a, b) =>
+    String(a.cat || '').localeCompare(String(b.cat || '')) || String(a.nombre || '').localeCompare(String(b.nombre || '')));
+  box.innerHTML = prods.length ? prods.map(p => {
+    const calcula = !!V25_RECETAS[p.id] || p.id === V25_CUARTO;
+    const disp = v25Disponible(p);
+    const dispTxt = disp === Infinity ? 'Sin control' : `${disp} disponibles`;
+    const tieneStock = typeof p.stock === 'number';
+    const agotado = disp !== Infinity && disp <= 0;
+    return `
+      <div class="flex items-center justify-between gap-2 border-2 ${agotado ? 'border-red-600 bg-red-50' : 'border-black/25'} rounded-xl p-2.5">
+        <div class="min-w-0">
+          <div class="font-extrabold text-sm truncate">${esc(p.nombre)}</div>
+          <div class="text-[11px] text-neutral-600">${esc(nombreCat(p.cat))} · Precio de venta: <b>${bs(p.precio)}</b></div>
+        </div>
+        <div class="flex items-end gap-1.5 shrink-0">
+          ${calcula
+            ? `<div class="text-[11px] font-extrabold text-center min-w-[90px]"><div class="text-neutral-600">Disponible</div><div class="${agotado ? 'text-red-700' : 'text-emerald-800'} text-sm">${dispTxt}</div></div>`
+            : `<label class="grid gap-0.5 text-[10px] font-bold text-center"><span>Stock disponible</span>
+                <input type="number" min="0" step="1" inputmode="numeric" value="${tieneStock ? p.stock : ''}" placeholder="Sin cargar" data-v19-stock="${p.id}" class="w-24 border-2 border-black rounded-lg px-2 py-1.5 text-sm font-extrabold text-right bg-white" />
+              </label>`}
+          <button type="button" data-act="v19Precio" data-id="${p.id}" class="px-2.5 py-2 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px]">🔒 Precio</button>
+        </div>
+      </div>`;
+  }).join('') : '<p class="text-xs text-neutral-500">No hay productos en el menú.</p>';
+};
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.dataset || t.dataset.v25Ing === undefined) return;
+  const s = Object.assign({}, v25Stock());
+  const txt = String(t.value).trim();
+  if (txt === '') delete s[t.dataset.v25Ing];
+  else {
+    const crudoN = Number(txt.replace(',', '.'));
+    const n = t.dataset.v25Ing === 'papa_kg' ? Math.round(crudoN * 100) / 100 : Math.floor(crudoN);
+    if (isNaN(n) || n < 0) return toast('Cantidad no válida');
+    s[t.dataset.v25Ing] = n;
+  }
+  DB.set('sabor_ingr_v25', s);
+  v25Refrescar();
+});
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v25CargarPollos"]');
+  if (!b) return;
+  const n = Math.floor(Number(String(document.getElementById('v25Pollos')?.value || '').replace(',', '.')));
+  if (isNaN(n) || n < 0) return toast('Escribe cuántos pollos enteros hay');
+  const s = Object.assign({}, v25Stock());
+  V25_PIEZAS.forEach(pz => { s[pz.id] = n * 2; });
+  DB.set('sabor_ingr_v25', s);
+  v25Refrescar();
+  toast(`${n} pollo(s) entero(s): ${n * 2} de cada presa ✅`);
+});
+
+/* ----- Disponible visible en cada producto de Caja ----- */
+const v25RenderCatalogoBase = renderCatalogo;
+renderCatalogo = function () {
+  v25RenderCatalogoBase();
+  document.querySelectorAll('#catalogo [onclick*="addItem("]').forEach(el => {
+    const m = (el.getAttribute('onclick') || '').match(/addItem\((\d+)/);
+    if (!m) return;
+    const p = (menu || []).find(x => x.id === Number(m[1]));
+    if (!p) return;
+    const disp = v25Disponible(p);
+    el.querySelector('.v25-disp')?.remove();
+    if (disp === Infinity) return;
+    const badge = document.createElement('div');
+    badge.className = 'v25-disp text-[10px] font-extrabold mt-0.5 ' + (disp <= 0 ? 'text-red-700' : 'text-emerald-800');
+    badge.textContent = disp <= 0 ? 'AGOTADO' : `Disp: ${disp}`;
+    el.appendChild(badge);
+  });
+};
+
+
+/* ---------- 26. Pollo crudo (enteros) separado del pollo frito (presas listas) ---------- */
+// Lo que se vende son las presas fritas. El pollo crudo se pasa a frito cuando se fríe.
+const v26Base = v19Render;
+// Acepta medios pollos: el valor se redondea a 0.5
+function v26Medio(x) { return Math.round(Number(x) * 2) / 2; }
+v19Render = function () {
+  v26Base();
+  const panel = document.getElementById('v25Panel');
+  if (!panel) return;
+  const s = v25Stock();
+  const crudo = typeof s.crudo_enteros === 'number' ? s.crudo_enteros : 0;
+  const bloquePollo = `
+    <div class="bg-white border-2 border-black rounded-xl p-2.5 grid gap-2">
+      <div class="text-xs font-extrabold">🍗 Pollo crudo (enteros)</div>
+      <div class="flex items-end gap-2">
+        <label class="grid gap-0.5 text-[11px] font-bold flex-1"><span>Pollos enteros crudos en stock</span>
+          <input id="v26Crudo" type="number" min="0" step="0.5" inputmode="numeric" value="${typeof s.crudo_enteros === 'number' ? s.crudo_enteros : ''}" placeholder="0" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold bg-white" />
+        </label>
+        <button type="button" data-act="v26GuardarCrudo" class="px-3 py-2 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px]">Guardar</button>
+      </div>
+      <div class="flex items-end gap-2">
+        <label class="grid gap-0.5 text-[11px] font-bold flex-1"><span>Pasar a frito (pollos o medios pollos)</span>
+          <input id="v26Freir" type="number" min="0.5" step="0.5" inputmode="numeric" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold bg-white" />
+        </label>
+        <button type="button" data-act="v26Freir" class="px-3 py-2 rounded-lg bg-emerald-700 text-white border-2 border-black text-xs font-extrabold min-h-[40px]">🍳 Freír</button>
+      </div>
+      <p class="text-[10px] text-neutral-600">Crudos disponibles: <b>${crudo}</b>. Al freír, cada pollo da 2 de cada presa frita.</p>
+    </div>
+    <div class="bg-white border-2 border-black rounded-xl p-2.5 grid gap-2">
+      <div class="text-xs font-extrabold">🍗 Pollo frito (presas listas para vender)</div>
+      <div class="grid grid-cols-2 gap-2">
+        ${V25_PIEZAS.map(pz => `
+          <label class="grid gap-0.5 text-[11px] font-bold"><span>${esc(pz.nombre)}</span>
+            <input type="number" min="0" step="1" inputmode="numeric" value="${typeof s[pz.id] === 'number' ? s[pz.id] : ''}" placeholder="Sin cargar" data-v25-ing="${pz.id}" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold text-right bg-white" />
+          </label>`).join('')}
+      </div>
+      <p class="text-[10px] text-neutral-600">Las presas se descuentan al vender. Medio pollo = 1 de cada presa.</p>
+    </div>`;
+  // Reemplaza el bloque de pollo anterior (todo lo que sigue a la última fila de insumos)
+  const cajas = panel.querySelectorAll(':scope > div > div:nth-child(2), :scope > div > .bg-white');
+  const contenedor = panel.firstElementChild;
+  if (!contenedor) return;
+  const bloqueViejo = [...contenedor.children].filter(el => el.classList.contains('bg-white') && el.classList.contains('border-2'));
+  bloqueViejo.forEach(el => el.remove());
+  contenedor.insertAdjacentHTML('beforeend', bloquePollo);
+};
+
+function v26Guardar(cambios) {
+  const s = Object.assign({}, v25Stock(), cambios);
+  DB.set('sabor_ingr_v25', s);
+  v25Refrescar();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act^="v26"]');
+  if (!b) return;
+  if (b.dataset.act === 'v26GuardarCrudo') {
+    const txt = String(document.getElementById('v26Crudo')?.value || '').trim();
+    if (txt === '') { v26Guardar({ crudo_enteros: 0 }); return toast('Pollos crudos: 0'); }
+    const n = v26Medio(Number(txt.replace(',', '.')));
+    if (isNaN(n) || n < 0) return toast('Cantidad no válida');
+    v26Guardar({ crudo_enteros: n });
+    return toast(`Pollos crudos: ${n} ✅`);
+  }
+  if (b.dataset.act === 'v26Freir') {
+    const s = v25Stock();
+    const crudo = typeof s.crudo_enteros === 'number' ? s.crudo_enteros : 0;
+    const n = v26Medio(Number(String(document.getElementById('v26Freir')?.value || '').replace(',', '.')));
+    if (isNaN(n) || n <= 0) return toast('Escribe cuántos pollos vas a freír');
+    if (n > crudo) return toast(`Solo hay ${crudo} pollo(s) crudo(s)`);
+    const cambios = { crudo_enteros: crudo - n };
+    V25_PIEZAS.forEach(pz => { cambios[pz.id] = (typeof s[pz.id] === 'number' ? s[pz.id] : 0) + 2 * n; });
+    v26Guardar(cambios);
+    return toast(`${n} pollo(s) frito(s): +${2 * n} de cada presa ✅`);
+  }
+});
+
+/* ---------- 27. "Quedan" visible en Caja: en cada producto y en cada línea del carrito ---------- */
+// Cuántas unidades más se pueden agregar de un producto, considerando lo que ya está en el carrito
+function v27Quedan(pid) {
+  const base = v10ItemsCarrito();
+  let k = 0;
+  while (k < 500 && v25Simular(base.concat([{ id: pid, cant: k + 1 }])).ok) k++;
+  return k;
+}
+
+const v27CatalogoBase = renderCatalogo;
+renderCatalogo = function () {
+  v27CatalogoBase();
+  document.querySelectorAll('#catalogo [data-act="add"]').forEach(btn => {
+    const tile = btn.parentElement;
+    const p = (menu || []).find(x => x.id === Number(btn.dataset.v));
+    if (!tile || !p) return;
+    tile.querySelector('.v27-quedan')?.remove();
+    if (v25Disponible(p) === Infinity) return; // sin control de stock
+    const q = v27Quedan(p.id);
+    const el = document.createElement('div');
+    el.className = 'v27-quedan text-[11px] font-extrabold mt-0.5 ' + (q <= 0 ? 'text-red-700' : 'text-emerald-800');
+    el.textContent = q <= 0 ? 'AGOTADO' : `Quedan: ${q}`;
+    tile.appendChild(el);
+  });
+};
+
+const v27CarritoBase = renderCarrito;
+renderCarrito = function () {
+  v27CarritoBase();
+  const lineas = document.querySelectorAll('#carrito > div');
+  carrito.forEach((it, idx) => {
+    const linea = lineas[idx];
+    const p = (menu || []).find(x => x.id === it.id);
+    if (!linea || !p || v25Disponible(p) === Infinity) return;
+    const destino = linea.querySelector('.min-w-0.flex-1') || linea;
+    const q = v27Quedan(p.id);
+    destino.insertAdjacentHTML('beforeend',
+      `<div class="v27-quedan-linea text-[11px] font-extrabold ${q <= 0 ? 'text-red-700' : 'text-emerald-800'}">${q <= 0 ? 'Sin más stock' : `Quedan para agregar: ${q}`}</div>`);
+  });
+};
+
+
+/* ---------- 28. Triple, milanesas (carne, pollo y mixta) y lógica de presas de pollo ---------- */
+// Insumos nuevos: milanesas
+V25_INSUMOS.push({ id: 'mil_carne', nombre: 'Milanesa de carne' });
+V25_INSUMOS.push({ id: 'mil_pollo', nombre: 'Milanesa de pollo' });
+
+// Recetas nuevas
+V25_RECETAS[3] = [{ i: 'carne_hamb', c: 3 }, { i: 'pan_hamb', c: 1 }, { i: 'huevo', c: 3 }];   // Hamburguesa triple
+V25_RECETAS[17] = [{ i: 'mil_carne', c: 1 }];                                                    // Milanesa picada de carne
+V25_RECETAS[18] = [{ i: 'mil_pollo', c: 1 }];                                                    // Milanesa picada de pollo
+V25_RECETAS[19] = [{ i: 'mil_carne', c: 1 }, { i: 'mil_pollo', c: 1 }];                          // Milanesa mixta
+
+const V28_PIEZAS = V25_PIEZAS.map(pz => pz.id);
+
+// Valor disponible de un insumo: las presas de pollo sin cargar son 0; el resto sin cargar es "sin control"
+function v28Valor(s, id) {
+  if (typeof s[id] === 'number') return s[id];
+  return V28_PIEZAS.includes(id) ? 0 : Infinity;
+}
+
+v25Disponible = function (p) {
+  const s = v25Stock();
+  if (V25_RECETAS[p.id]) return Math.min(...V25_RECETAS[p.id].map(r => Math.floor(v28Valor(s, r.i) / r.c)));
+  if (p.id === V25_CUARTO) return Math.max(...V25_OPC_CUARTO.map(([a, b]) => Math.min(v28Valor(s, a), v28Valor(s, b))));
+  return typeof p.stock === 'number' ? p.stock : Infinity;
+};
+
+v25Simular = function (items) {
+  const s = Object.assign({}, v25Stock());
+  const usoProd = {};
+  const valor = id => v28Valor(s, id);
+  const puede = (id, q) => valor(id) + 1e-9 >= q;
+  const usa = (id, q) => { if (typeof s[id] === 'number') s[id] = r2(s[id] - q); };
+  for (const it of items || []) {
+    const pid = Number(it.id);
+    const cant = Math.round(Number(it.cant || 0));
+    for (let k = 0; k < cant; k++) {
+      if (V25_RECETAS[pid]) {
+        const falta = V25_RECETAS[pid].find(r => !puede(r.i, r.c));
+        if (falta) return { ok: false, msg: `Sin stock de ${v25Nombre(falta.i)} para ${it.nombre || 'este producto'}` };
+        V25_RECETAS[pid].forEach(r => usa(r.i, r.c));
+      } else if (pid === V25_CUARTO) {
+        const op = V25_OPC_CUARTO.find(o => o.every(pz => puede(pz, 1)));
+        if (!op) return { ok: false, msg: 'Sin piezas de pollo para cuarto de pollo' };
+        op.forEach(pz => usa(pz, 1));
+      } else {
+        const p = (menu || []).find(m => m.id === pid);
+        if (p && typeof p.stock === 'number') {
+          const usado = usoProd[pid] || 0;
+          if (usado + 1 > p.stock) return { ok: false, msg: p.stock > 0 ? `Solo quedan ${p.stock} de ${p.nombre}` : `Sin stock de ${p.nombre}` };
+          usoProd[pid] = usado + 1;
+        }
+      }
+    }
+  }
+  return { ok: true, s, usoProd };
+};
+
+// Cuando se agregan milanesas, el triple y el resto de recetas se recalculan con el carrito completo
+
+/* ---------- 29. Salchipapa: papas (kg) y chorizos ---------- */
+// 1 kg de papas alcanza para 7 platos; cada plato lleva 3 chorizos
+V25_INSUMOS.push({ id: 'papa_kg', nombre: 'Papa (kg)' });
+V25_INSUMOS.push({ id: 'chorizo', nombre: 'Chorizo (unidades)' });
+V25_RECETAS[6] = [{ i: 'papa_kg', c: 1 / 7 }, { i: 'chorizo', c: 3 }];
+
+// Disponible con tolerancia para decimales (1 kg / (1/7) debe dar 7)
+v25Disponible = function (p) {
+  const s = v25Stock();
+  const EPS = 1e-9;
+  if (V25_RECETAS[p.id]) return Math.min(...V25_RECETAS[p.id].map(r => Math.floor(v28Valor(s, r.i) / r.c + EPS)));
+  if (p.id === V25_CUARTO) return Math.max(...V25_OPC_CUARTO.map(([a, b]) => Math.min(v28Valor(s, a), v28Valor(s, b))));
+  return typeof p.stock === 'number' ? p.stock : Infinity;
+};
+
+// Simulación sin redondear a enteros cada resta (las papas se descuentan en fracciones de kg)
+v25Simular = function (items) {
+  const s = Object.assign({}, v25Stock());
+  const usoProd = {};
+  const EPS = 1e-9;
+  const valor = id => v28Valor(s, id);
+  const puede = (id, q) => valor(id) + EPS >= q;
+  const usa = (id, q) => {
+    if (typeof s[id] === 'number') {
+      const nuevo = s[id] - q;
+      s[id] = Math.abs(nuevo) < EPS ? 0 : nuevo;
+    }
+  };
+  for (const it of items || []) {
+    const pid = Number(it.id);
+    const cant = Math.round(Number(it.cant || 0));
+    for (let k = 0; k < cant; k++) {
+      if (V25_RECETAS[pid]) {
+        const falta = V25_RECETAS[pid].find(r => !puede(r.i, r.c));
+        if (falta) return { ok: false, msg: `Sin stock de ${v25Nombre(falta.i)} para ${it.nombre || 'este producto'}` };
+        V25_RECETAS[pid].forEach(r => usa(r.i, r.c));
+      } else if (pid === V25_CUARTO) {
+        const op = V25_OPC_CUARTO.find(o => o.every(pz => puede(pz, 1)));
+        if (!op) return { ok: false, msg: 'Sin piezas de pollo para cuarto de pollo' };
+        op.forEach(pz => usa(pz, 1));
+      } else {
+        const p = (menu || []).find(m => m.id === pid);
+        if (p && typeof p.stock === 'number') {
+          const usado = usoProd[pid] || 0;
+          if (usado + 1 > p.stock) return { ok: false, msg: p.stock > 0 ? `Solo quedan ${p.stock} de ${p.nombre}` : `Sin stock de ${p.nombre}` };
+          usoProd[pid] = usado + 1;
+        }
+      }
+    }
+  }
+  return { ok: true, s, usoProd };
+};
 
 </script>
 </body>
