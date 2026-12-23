@@ -8787,6 +8787,78 @@ v25Simular = function (items) {
   return { ok: true, s, usoProd };
 };
 
+/* ---------- 30. Caja: contador de stock dentro de cada tarjeta y carga rápida de insumos ---------- */
+// Los "Quedan" se muestran como etiqueta en la esquina de cada tarjeta, sin salirse del recuadro
+const v30CatalogoBase = renderCatalogo;
+renderCatalogo = function () {
+  v30CatalogoBase();
+  document.querySelectorAll('#catalogo .v27-quedan').forEach(el => {
+    const agotado = el.textContent.trim() === 'AGOTADO';
+    el.className = 'v27-quedan absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full border border-black bg-white text-[10px] font-extrabold leading-none ' + (agotado ? 'text-red-700' : 'text-emerald-800');
+    const tarjeta = el.parentElement;
+    if (tarjeta && getComputedStyle(tarjeta).position === 'static') tarjeta.style.position = 'relative';
+  });
+};
+
+// Botón "Insumos" en Caja para cargar chorizos, papas, carnes, etc. sin salir de la pantalla
+function v30InsertarBotonInsumos() {
+  const buscador = document.querySelector('input[placeholder*="Buscar plato"]');
+  if (!buscador || document.getElementById('v30BtnInsumos')) return;
+  const tarjetaBuscador = buscador.closest('div');
+  if (!tarjetaBuscador || !tarjetaBuscador.parentElement) return;
+  const btn = document.createElement('button');
+  btn.id = 'v30BtnInsumos';
+  btn.type = 'button';
+  btn.dataset.act = 'v30Insumos';
+  btn.className = 'w-full mb-2 py-2.5 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold text-xs min-h-[44px]';
+  btn.textContent = '📦 Cargar insumos (chorizos, papas, carnes, panes)';
+  tarjetaBuscador.parentElement.insertBefore(btn, tarjetaBuscador);
+}
+setInterval(v30InsertarBotonInsumos, 1000);
+
+function v30AbrirInsumos() {
+  const s = v25Stock();
+  v17Ctx = { tipo: 'insumos' };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">📦 Insumos en stock</h2>
+    <p class="text-[11px] text-neutral-600">Escribe lo que hay. Vacío = sin control. Papas en kg (puedes usar decimales).</p>
+    <div class="grid grid-cols-2 gap-2">
+      ${V25_INSUMOS.map(i => `
+        <label class="grid gap-0.5 text-[11px] font-bold"><span>${esc(i.nombre)}</span>
+          <input type="number" min="0" step="${i.id === 'papa_kg' ? '0.1' : '1'}" inputmode="decimal" value="${typeof s[i.id] === 'number' ? s[i.id] : ''}" placeholder="Sin cargar" data-v30-ing="${i.id}" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold text-right bg-white" />
+        </label>`).join('')}
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+      <button type="button" data-act="v30GuardarInsumos" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Guardar</button>
+    </div>`);
+}
+
+function v30GuardarInsumos() {
+  const s = Object.assign({}, v25Stock());
+  const campos = document.querySelectorAll('[data-v30-ing]');
+  for (const c of campos) {
+    const id = c.dataset.v30Ing;
+    const txt = String(c.value).trim();
+    if (txt === '') { delete s[id]; continue; }
+    const n = Number(txt.replace(',', '.'));
+    if (isNaN(n) || n < 0) return toast('Cantidad no válida');
+    s[id] = id === 'papa_kg' ? Math.round(n * 100) / 100 : Math.floor(n);
+  }
+  DB.set('sabor_ingr_v25', s);
+  v17CerrarModal();
+  v25Refrescar();
+  toast('Insumos guardados ✅');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v30Insumos"], [data-act="v30GuardarInsumos"]');
+  if (!b) return;
+  if (b.dataset.act === 'v30Insumos') v30AbrirInsumos();
+  else v30GuardarInsumos();
+});
+
+
 </script>
 </body>
 </html>
