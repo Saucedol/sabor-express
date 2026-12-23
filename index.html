@@ -176,6 +176,16 @@ section[data-sec] > * { min-width: 0; max-width: 100%; }
   .caja-bottom { grid-template-columns: minmax(0, 1fr) !important; }
   .caja-bottom > * { grid-column: 1 / -1 !important; }
 }
+
+/* ===== v23: cuadros y pestañas sin superponerse en celular ===== */
+@media (max-width: 1023px) {
+  /* Las pestañas van en una sola fila que se desliza, en vez de 3 filas que tapan el contenido */
+  #barraHorizontal { display: flex !important; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #barraHorizontal::-webkit-scrollbar { display: none; }
+  #barraHorizontal > button { flex: 0 0 auto; min-width: 104px; min-height: 44px; font-size: 12px; white-space: nowrap; }
+}
+/* Cada bloque ocupa su propio espacio: no se encimará con los vecinos */
+section[data-sec] > div, section[data-sec] > section, section[data-sec] > form { position: relative; isolation: isolate; }
 </style>
 </head>
 <body class="bg-neutral-100 text-black min-h-screen pb-10">
@@ -6384,7 +6394,7 @@ cobrar = function () {
   if (metodo === 'mixto') {
     const total = totalCarrito();
     const ef = r2(Number(($('#v10MixEf') || {}).value) || 0);
-    if (ef < 0 || ef > total) return toast('El efectivo del pago dividido debe estar entre 0 y el total');
+    if (ef < 0 || ef > total) return toast('El efectivo del pago mixto debe estar entre 0 y el total');
     mix = { ef, qr: r2(total - ef) };
   }
   const nAntes = DB.get('sabor_pedidos', []).length;
@@ -6403,7 +6413,7 @@ cobrar = function () {
   }
 };
 
-/* ---------- 3. Montos por método (soporta pago dividido) ---------- */
+/* ---------- 3. Montos por método (soporta pago mixto) ---------- */
 function v10MontoMetodo(p, m) {
   if (Array.isArray(p.pagos) && p.pagos.length) {
     return r2(p.pagos.filter(x => x.metodo === m).reduce((s, x) => s + Number(x.monto || 0), 0));
@@ -6446,7 +6456,7 @@ pedidoPasaFiltrosRep = function (p) {
   return v10PPBase(p);
 };
 
-/* ---------- 4. Panel de caja: cena, pago dividido y editar pago ---------- */
+/* ---------- 4. Panel de caja: cena, pago mixto y editar pago ---------- */
 function v10SincronizarBotonesCaja() {
   const b = document.getElementById('v10BtnCena');
   if (b) b.className = `py-2.5 rounded-xl text-xs font-extrabold border-2 border-black min-h-[44px] ${v10CenaActiva ? 'bg-yellow-400' : 'bg-white'}`;
@@ -6473,7 +6483,7 @@ function v10MontarPanelCaja() {
   div.innerHTML = `
     <div class="grid grid-cols-2 gap-2">
       <button type="button" id="v10BtnCena" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">🍽️ Cena de personal</button>
-      <button type="button" id="v10BtnMixto" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">➗ Pago dividido</button>
+      <button type="button" id="v10BtnMixto" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">➗ Pago mixto</button>
     </div>
     <div class="grid grid-cols-1 gap-2"><button type="button" id="v10BtnCuenta" class="py-2.5 rounded-xl text-xs font-extrabold border-2 border-black bg-white min-h-[44px]">👤 Cuenta de personal (se descuenta de su pago)</button></div>
     <div id="v10BloqueMixto" class="hide grid grid-cols-2 gap-2 bg-white border-2 border-black rounded-xl p-2.5">
@@ -6553,7 +6563,7 @@ updateMetodo = function () {
   if (btnCob) {
     if (v10CenaActiva) btnCob.textContent = '🍽️ Registrar cena de personal';
     else if (v10CuentaActiva) btnCob.textContent = '👤 Cargar a cuenta de personal';
-    else if (metodo === 'mixto') btnCob.textContent = 'Cobrar pago dividido y Enviar a Cocina';
+    else if (metodo === 'mixto') btnCob.textContent = 'Cobrar pago mixto y Enviar a Cocina';
   }
 };
 
@@ -7744,6 +7754,572 @@ cambiar = function (id, d) {
     if (vueltas >= 60) clearInterval(t);
   }, 2000);
 })();
+
+
+/* ---------- 16. Cuentas dentro de una misma nota (varias personas, un solo pedido) ---------- */
+let v16Draft = null;
+let v16Seq = 0;
+const v16Nuevo = () => 'c' + Date.now().toString(36) + (++v16Seq).toString(36);
+
+// Reparte el total del pedido entre cuentas según el consumo asignado (descuentos prorrateados; la última absorbe centavos)
+function v16Montos(items, cuentas, total) {
+  const base = {};
+  cuentas.forEach(c => { base[c.id] = 0; });
+  (items || []).forEach(it => {
+    Object.keys(it.asign || {}).forEach(cid => {
+      if (cid in base) base[cid] += Number(it.precio || 0) * Number(it.asign[cid] || 0);
+    });
+  });
+  const sumaBase = cuentas.reduce((s, c) => s + base[c.id], 0);
+  const out = {};
+  if (sumaBase <= 0) { cuentas.forEach(c => { out[c.id] = 0; }); return out; }
+  let acum = 0;
+  cuentas.forEach((c, i) => {
+    if (i === cuentas.length - 1) out[c.id] = r2(total - acum);
+    else { out[c.id] = r2(total * base[c.id] / sumaBase); acum += out[c.id]; }
+  });
+  return out;
+}
+
+// Productos cuya cantidad asignada no coincide con la cantidad pedida
+function v16Faltas(items) {
+  const out = [];
+  (items || []).forEach(it => {
+    const suma = Object.values(it.asign || {}).reduce((s, q) => s + Number(q || 0), 0);
+    const diff = r2(Number(it.cant || 0) - suma);
+    if (Math.abs(diff) > 0.001) out.push({ nombre: it.nombre, diff });
+  });
+  return out;
+}
+
+/* ----- Modal de división ----- */
+function v16Cerrar() {
+  v16Draft = null;
+  document.getElementById('v16Modal')?.remove();
+}
+
+function v16Resumen() {
+  const d = v16Draft;
+  const box = document.getElementById('v16Resumen');
+  if (!d || !box) return;
+  const m = v16Montos(d.items, d.cuentas, d.total);
+  const faltas = v16Faltas(d.items);
+  const suma = r2(d.cuentas.reduce((s, c) => s + m[c.id], 0));
+  box.innerHTML = `
+    <div class="rounded-xl border-2 border-black p-2.5 grid gap-1 text-sm">
+      ${d.cuentas.map(c => `<div class="flex justify-between font-bold"><span>${esc(c.nombre)}</span><span>${bs(m[c.id])}</span></div>`).join('')}
+      <div class="flex justify-between font-extrabold border-t border-black/30 pt-1"><span>Total</span><span>${bs(suma)} de ${bs(r2(d.total))}</span></div>
+      <div class="text-[11px] font-extrabold ${faltas.length ? 'text-red-700' : 'text-emerald-800'}">
+        ${faltas.length ? '⚠️ ' + faltas.map(f => `${esc(f.nombre)}: ${f.diff > 0 ? 'faltan' : 'sobran'} ${Math.abs(f.diff)}`).join(' · ') : '✓ Todo asignado'}
+      </div>
+    </div>`;
+  const btn = document.getElementById('v16BtnGuardar');
+  if (btn) btn.disabled = faltas.length > 0;
+}
+
+function v16PintarModal() {
+  const d = v16Draft;
+  if (!d) return;
+  let el = document.getElementById('v16Modal');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'v16Modal';
+    el.className = 'fixed inset-0 z-[60] bg-black/80 flex items-end sm:items-center justify-center p-3';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `
+    <div class="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border-4 border-black p-4 grid gap-3">
+      <div>
+        <h2 class="font-extrabold text-lg">👥 Dividir cuenta</h2>
+        <p class="text-[11px] text-neutral-600">Asigna cada producto a una o más cuentas. Usa 0.5 para compartir (ej. una gaseosa entre dos).</p>
+      </div>
+      <div class="grid gap-1.5">
+        ${d.cuentas.map(c => `
+          <div class="flex gap-1.5 items-center">
+            <input data-v16-nombre="${c.id}" value="${esc(c.nombre)}" class="flex-1 min-w-0 border-2 border-black rounded-lg px-2.5 py-2 text-sm font-bold bg-white" />
+            <button type="button" data-act="v16Quitar" data-c="${c.id}" ${d.cuentas.length <= 2 ? 'disabled' : ''} class="px-3 py-2 rounded-lg border-2 border-black bg-white font-extrabold min-h-[40px] disabled:opacity-40">✕</button>
+          </div>`).join('')}
+        <button type="button" data-act="v16Agregar" class="py-2 rounded-lg bg-yellow-400 border-2 border-black font-extrabold text-sm">+ Agregar cuenta</button>
+      </div>
+      <div class="grid gap-2">
+        ${d.items.map(it => `
+          <div class="border-2 border-black/30 rounded-xl p-2.5 grid gap-1.5">
+            <div class="text-sm font-extrabold">${it.cant}× ${esc(it.nombre)}</div>
+            <div class="grid gap-1.5" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">
+              ${d.cuentas.map(c => `
+                <label class="grid gap-0.5 text-[11px] font-bold">
+                  <span class="truncate">${esc(c.nombre)}</span>
+                  <input type="number" min="0" step="0.5" inputmode="decimal" value="${it.asign[c.id] || 0}" data-v16-item="${it.idx}" data-v16-asign="${c.id}" class="border-2 border-black rounded-lg px-2 py-1.5 text-sm font-extrabold text-right bg-white" />
+                </label>`).join('')}
+            </div>
+          </div>`).join('')}
+      </div>
+      <div id="v16Resumen"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-act="v16Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+        <button type="button" data-act="v16Guardar" id="v16BtnGuardar" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold disabled:opacity-40">Guardar división</button>
+      </div>
+    </div>`;
+  v16Resumen();
+}
+
+function v16AgregarCuenta() {
+  if (!v16Draft) return;
+  v16Draft.cuentas.push({ id: v16Nuevo(), nombre: `Cuenta ${v16Draft.cuentas.length + 1}` });
+  v16PintarModal();
+}
+
+function v16QuitarCuenta(cid) {
+  if (!v16Draft || v16Draft.cuentas.length <= 2) return;
+  v16Draft.cuentas = v16Draft.cuentas.filter(c => c.id !== cid);
+  v16Draft.items.forEach(it => { delete it.asign[cid]; });
+  v16PintarModal();
+}
+
+function v16AbrirDividirPedido(pid) {
+  const p = DB.get('sabor_pedidos', []).find(x => x.id === pid);
+  if (!p) return toast('Pedido no encontrado');
+  if ((p.cuentas || []).some(c => c.pagada)) return toast('Ya hay cuentas cobradas en esta nota');
+  const tieneCuentas = Array.isArray(p.cuentas) && p.cuentas.length > 0;
+  const cuentas = tieneCuentas
+    ? p.cuentas.map(c => ({ id: c.id, nombre: c.nombre }))
+    : [{ id: v16Nuevo(), nombre: 'Cuenta 1' }, { id: v16Nuevo(), nombre: 'Cuenta 2' }];
+  const items = (p.items || []).map((it, idx) => ({
+    idx,
+    nombre: it.nombre,
+    cant: Number(it.cant) || 0,
+    precio: Number(it.precio) || 0,
+    asign: tieneCuentas ? { ...(it.asign || {}) } : { [cuentas[0].id]: Number(it.cant) || 0 }
+  }));
+  v16Draft = { modo: 'pedido', pedidoId: pid, total: r2(p.total), items, cuentas };
+  v16PintarModal();
+}
+
+function v16AbrirDividirCarrito() {
+  if (!carrito.length) return toast('Agrega productos al carrito');
+  const cuentas = [{ id: v16Nuevo(), nombre: 'Cuenta 1' }, { id: v16Nuevo(), nombre: 'Cuenta 2' }];
+  const items = carrito.map((i, idx) => ({
+    idx,
+    nombre: i.nombre,
+    cant: Number(i.cant) || 0,
+    precio: Number(i.precio) || 0,
+    asign: { [cuentas[0].id]: Number(i.cant) || 0 }
+  }));
+  v16Draft = { modo: 'carrito', total: totalCarrito(), items, cuentas };
+  v16PintarModal();
+}
+
+function v16Guardar() {
+  const d = v16Draft;
+  if (!d) return;
+  if (d.cuentas.length < 2) return toast('Agrega al menos 2 cuentas');
+  if (v16Faltas(d.items).length) return toast('Asigna todos los productos antes de guardar');
+
+  const m = v16Montos(d.items, d.cuentas, d.total);
+  const cuentasGuardadas = d.cuentas.map(c => ({
+    id: c.id,
+    nombre: (c.nombre || '').trim() || 'Cuenta',
+    monto: m[c.id],
+    pagada: false,
+    pagos: []
+  }));
+  const asignPorIdx = {};
+  d.items.forEach(it => {
+    asignPorIdx[it.idx] = Object.fromEntries(Object.entries(it.asign).filter(([, q]) => Number(q) > 0));
+  });
+
+  if (d.modo === 'pedido') {
+    const pedidos = DB.get('sabor_pedidos', []);
+    const p = pedidos.find(x => x.id === d.pedidoId);
+    if (!p) { v16Cerrar(); return toast('Pedido no encontrado'); }
+    if ((p.cuentas || []).some(c => c.pagada)) return toast('Ya hay cuentas cobradas: no se puede cambiar la división');
+    p.items = p.items.map((it, idx) => ({ ...it, asign: asignPorIdx[idx] || {} }));
+    p.cuentas = cuentasGuardadas;
+    p._updatedAt = Date.now();
+    DB.set('sabor_pedidos', pedidos);
+  } else {
+    // Desde el carrito: la nota se crea como "Paga al final" y luego se cobra por cuenta
+    if (!carrito.length) { v16Cerrar(); return toast('El carrito está vacío'); }
+    if (v10CenaActiva || v10CuentaActiva) return toast('Cierra la cena o la cuenta de personal antes de dividir');
+    const prevMetodo = metodo;
+    metodo = 'por_pagar';
+    updateMetodo();
+    const nAntes = DB.get('sabor_pedidos', []).length;
+    cobrar();
+    metodo = prevMetodo;
+    updateMetodo();
+    const pedidos = DB.get('sabor_pedidos', []);
+    if (pedidos.length <= nAntes) return toast('No se creó la nota. Revisa el carrito');
+    const nuevo = pedidos.reduce((a, p) => (!a || p.id > a.id) ? p : a, null);
+    nuevo.items = nuevo.items.map((it, idx) => ({ ...it, asign: asignPorIdx[idx] || {} }));
+    nuevo.cuentas = cuentasGuardadas;
+    nuevo._updatedAt = Date.now();
+    DB.set('sabor_pedidos', pedidos);
+  }
+
+  v16Cerrar();
+  renderPendientesCobro();
+  toast('Cuenta dividida ✅ Ahora cada persona puede pagar su parte');
+}
+
+/* ----- Cobro por cuenta ----- */
+function v16CobrarCuenta(pid, cid, forma) {
+  const pedidos = DB.get('sabor_pedidos', []);
+  const p = pedidos.find(x => x.id === pid);
+  if (!p || !Array.isArray(p.cuentas)) return toast('Pedido no encontrado');
+  const cuenta = p.cuentas.find(c => c.id === cid);
+  if (!cuenta || cuenta.pagada) return;
+  if (v16Faltas(p.items).length) return toast('Revisa la división: hay productos sin asignar a una cuenta');
+
+  const m = v16Montos(p.items, p.cuentas, r2(p.total));
+  cuenta.monto = m[cid];
+  cuenta.pagada = true;
+  cuenta.metodoCobro = forma;
+  cuenta.horaCobro = horaLocal(new Date());
+  cuenta.pagos = [{ metodo: forma, monto: cuenta.monto }];
+  p._updatedAt = Date.now();
+
+  if (p.cuentas.every(c => c.pagada)) {
+    const agg = {};
+    p.cuentas.forEach(c => c.pagos.forEach(x => { agg[x.metodo] = r2((agg[x.metodo] || 0) + x.monto); }));
+    const metodos = Object.keys(agg);
+    p.pagos = metodos.map(mt => ({ metodo: mt, monto: agg[mt] }));
+    p.metodo = metodos.length === 1 ? metodos[0] : 'mixto';
+    p.pagado = true;
+    p.recibido = r2(p.total);
+    p.vuelto = 0;
+    p.horaCobro = horaLocal(new Date());
+  }
+  DB.set('sabor_pedidos', pedidos);
+  renderPendientesCobro();
+  toast(`${cuenta.nombre}: cobrada por ${forma.toUpperCase()} ✅`);
+}
+
+function v16QrCuenta(pid, cid) {
+  const p = DB.get('sabor_pedidos', []).find(x => x.id === pid);
+  const c = p && (p.cuentas || []).find(x => x.id === cid);
+  if (!p || !c || c.pagada) return toast('Cuenta no encontrada');
+  const monto = v16Montos(p.items, p.cuentas, r2(p.total))[cid];
+  qrPendienteActivo = { id: p.id, monto, cliente: `${p.cliente || 'Sin nombre'} · ${c.nombre}`, tipo: p.tipo, cuentaId: cid };
+  const est = document.getElementById('estadoQrPendiente');
+  if (est) est.classList.add('hide');
+  document.getElementById('modalQrPendiente')?.classList.remove('hide');
+  construirImagenQrPago(qrPendienteActivo).then(blob => {
+    if (!blob) return setEstadoQrPendiente('No se pudo generar la imagen del QR.');
+    if (_urlImgQrPendiente) URL.revokeObjectURL(_urlImgQrPendiente);
+    _urlImgQrPendiente = URL.createObjectURL(blob);
+    const img = document.getElementById('imgQrPendiente');
+    if (img) img.src = _urlImgQrPendiente;
+  });
+}
+
+// El botón de confirmar del QR cobra solo la cuenta cuando el QR es de una cuenta
+const v16ConfirmarQrBase = confirmarQrPendiente;
+confirmarQrPendiente = function () {
+  if (qrPendienteActivo && qrPendienteActivo.cuentaId) {
+    const { id, cuentaId } = qrPendienteActivo;
+    cerrarQrPendiente();
+    v16CobrarCuenta(id, cuentaId, 'qr');
+    return;
+  }
+  v16ConfirmarQrBase();
+};
+
+/* ----- Lista de "Paga al final" con cuentas ----- */
+function v16TarjetaPendiente(p) {
+  const tieneCuentas = Array.isArray(p.cuentas) && p.cuentas.length > 0;
+  const cab = `
+    <div class="min-w-0">
+      <div class="font-extrabold text-sm truncate">⏳ #${p.num} · ${esc(p.cliente)} <span class="text-xs font-bold text-neutral-500">· ${horaLocal(p.fecha)}</span></div>
+      <div class="text-xs text-neutral-700">${(p.items || []).map(i => `${i.cant}× ${esc(i.nombre)}`).join(', ')}</div>
+      <div class="text-xs font-extrabold text-amber-900 mt-0.5">Debe: ${bs(p.total)} ${p.precioManual ? `<span class="text-[10px] line-through text-neutral-500">(${bs(p.subtotalOriginal)})</span>` : ''}</div>
+    </div>`;
+
+  if (!tieneCuentas) {
+    return `
+      <div class="bg-white border-2 border-black rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+        ${cab}
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button type="button" data-act="editarPedido" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-neutral-100 border-2 border-black text-xs font-extrabold min-h-[38px]">✏️ Editar</button>
+          <button type="button" data-act="v16Dividir" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-violet-100 border-2 border-black text-xs font-extrabold min-h-[38px]">👥 Dividir cuenta</button>
+          <button type="button" data-act="cobrarPedidoPendiente" data-id="${p.id}" data-v="efectivo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white border-2 border-black text-xs font-extrabold min-h-[38px]">💵 Cobrar Efectivo</button>
+          <button type="button" data-act="abrirQrPendiente" data-id="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[38px]">📱 Cobrar QR</button>
+        </div>
+      </div>`;
+  }
+
+  const montos = v16Montos(p.items, p.cuentas, r2(p.total));
+  return `
+    <div class="bg-white border-2 border-black rounded-xl p-2.5 grid gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">${cab}
+        <span class="px-2 py-0.5 rounded-full bg-violet-200 border border-black text-[10px] font-extrabold shrink-0">👥 ${p.cuentas.length} cuentas</span>
+      </div>
+      <div class="grid gap-1.5">
+        ${p.cuentas.map(c => {
+          const monto = c.pagada ? c.monto : montos[c.id];
+          return `
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 ${c.pagada ? 'border-emerald-700 bg-emerald-50' : 'border-black/30'} p-2">
+            <div class="text-sm font-extrabold">${esc(c.nombre)} · ${bs(monto)}
+              ${c.pagada ? `<span class="text-[11px] text-emerald-800">✓ Pagada (${esc(c.metodoCobro || '')})</span>` : ''}
+            </div>
+            ${c.pagada ? '' : `
+              <div class="flex gap-1.5">
+                <button type="button" data-act="v16CobrarCuenta" data-id="${p.id}" data-c="${c.id}" data-f="efectivo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white border-2 border-black text-xs font-extrabold min-h-[38px]">💵 Efectivo</button>
+                <button type="button" data-act="v16QrCuenta" data-id="${p.id}" data-c="${c.id}" class="px-2.5 py-1.5 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[38px]">📱 QR</button>
+              </div>`}
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" data-act="editarPedido" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-neutral-100 border-2 border-black text-xs font-extrabold min-h-[38px]">✏️ Editar</button>
+        <button type="button" data-act="v16Dividir" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-violet-100 border-2 border-black text-xs font-extrabold min-h-[38px]">👥 Editar división</button>
+      </div>
+    </div>`;
+}
+
+renderPendientesCobro = function () {
+  const box = $('#listaPendientesCobro');
+  const badge = $('#badgePorCobrar');
+  if (!box || !badge) return;
+  const pendientes = DB.get('sabor_pedidos', []).filter(p => esPedidoPorPagar(p)).sort((a, b) => a.id - b.id);
+  const sumaPend = r2(pendientes.reduce((s, p) => s + Number(p.total || 0), 0));
+  badge.textContent = `${pendientes.length} · ${bs(sumaPend)}`;
+  if (!pendientes.length) {
+    box.innerHTML = '<p class="text-xs text-neutral-500">No hay clientes pendientes de pago al final en este momento.</p>';
+    return;
+  }
+  box.innerHTML = pendientes.map(v16TarjetaPendiente).join('');
+};
+
+/* ----- Botón "Dividir cuenta" en el carrito ----- */
+function v16SincronizarBotonCarrito() {
+  const cobrarBtn = document.getElementById('btnCobrarPos');
+  if (!cobrarBtn || !cobrarBtn.parentNode) return;
+  let b = document.getElementById('v16BtnDividirCarrito');
+  if (!b) {
+    b = document.createElement('button');
+    b.id = 'v16BtnDividirCarrito';
+    b.type = 'button';
+    b.dataset.act = 'v16DividirCarrito';
+    b.className = 'w-full py-2.5 mb-2 rounded-xl bg-violet-100 text-black border-2 border-black font-extrabold text-xs min-h-[44px] hide';
+    b.textContent = '👥 Dividir cuenta (paga al final)';
+    cobrarBtn.parentNode.insertBefore(b, cobrarBtn);
+  }
+  const mostrar = carrito.length > 0 && !v10CenaActiva && !v10CuentaActiva;
+  b.classList.toggle('hide', !mostrar);
+}
+setInterval(v16SincronizarBotonCarrito, 700);
+
+/* ----- Eventos ----- */
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const b = t.closest('[data-act^="v16"]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'v16Dividir') return v16AbrirDividirPedido(+b.dataset.v);
+  if (act === 'v16DividirCarrito') return v16AbrirDividirCarrito();
+  if (act === 'v16CobrarCuenta') return v16CobrarCuenta(+b.dataset.id, b.dataset.c, b.dataset.f);
+  if (act === 'v16QrCuenta') return v16QrCuenta(+b.dataset.id, b.dataset.c);
+  if (act === 'v16Agregar') return v16AgregarCuenta();
+  if (act === 'v16Quitar') return v16QuitarCuenta(b.dataset.c);
+  if (act === 'v16Guardar') return v16Guardar();
+  if (act === 'v16Cancelar') return v16Cerrar();
+});
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!v16Draft || !t || !t.dataset || t.dataset.v16Asign === undefined) return;
+  const it = v16Draft.items.find(x => x.idx === Number(t.dataset.v16Item));
+  if (!it) return;
+  const q = Number(String(t.value).replace(',', '.')) || 0;
+  it.asign[t.dataset.v16Asign] = q > 0 ? q : 0;
+  v16Resumen();
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!v16Draft || !t || !t.dataset || t.dataset.v16Nombre === undefined) return;
+  const c = v16Draft.cuentas.find(x => x.id === t.dataset.v16Nombre);
+  if (c) c.nombre = t.value;
+  v16PintarModal();
+});
+
+
+/* ---------- 24. Tipo de pago por cuenta: efectivo, QR o mixto ---------- */
+
+// Guarda el cobro de una cuenta con sus pagos y cierra la nota cuando todas están pagadas
+function v24Pagar(pid, cid, pagos, tipo) {
+  const pedidos = DB.get('sabor_pedidos', []);
+  const p = pedidos.find(x => x.id === pid);
+  if (!p || !Array.isArray(p.cuentas)) return toast('Pedido no encontrado');
+  const cuenta = p.cuentas.find(c => c.id === cid);
+  if (!cuenta || cuenta.pagada) return;
+  if (v16Faltas(p.items).length) return toast('Revisa la división: hay productos sin asignar');
+
+  cuenta.monto = v16Montos(p.items, p.cuentas, r2(p.total))[cid];
+  cuenta.pagada = true;
+  cuenta.metodoCobro = tipo;
+  cuenta.horaCobro = horaLocal(new Date());
+  cuenta.pagos = pagos.filter(x => Number(x.monto) > 0).map(x => ({ metodo: x.metodo, monto: r2(x.monto) }));
+  p._updatedAt = Date.now();
+
+  if (p.cuentas.every(c => c.pagada)) {
+    const agg = {};
+    p.cuentas.forEach(c => (c.pagos || []).forEach(x => { agg[x.metodo] = r2((agg[x.metodo] || 0) + x.monto); }));
+    const metodos = Object.keys(agg);
+    p.pagos = metodos.map(mt => ({ metodo: mt, monto: agg[mt] }));
+    p.metodo = metodos.length === 1 ? metodos[0] : 'mixto';
+    p.pagado = true;
+    p.recibido = r2(p.total);
+    p.vuelto = 0;
+    p.horaCobro = horaLocal(new Date());
+  }
+  DB.set('sabor_pedidos', pedidos);
+  renderPendientesCobro();
+  toast(`${cuenta.nombre}: pagada en ${tipo.toUpperCase()} ✅`);
+}
+
+function v24Monto(pid, cid) {
+  const p = DB.get('sabor_pedidos', []).find(x => x.id === pid);
+  if (!p || !(p.cuentas || []).some(c => c.id === cid)) return null;
+  return { p, monto: v16Montos(p.items, p.cuentas, r2(p.total))[cid] };
+}
+
+// Efectivo o QR completo
+v16CobrarCuenta = function (pid, cid, forma) {
+  const r = v24Monto(pid, cid);
+  if (!r) return toast('Cuenta no encontrada');
+  v24Pagar(pid, cid, [{ metodo: forma, monto: r.monto }], forma);
+};
+
+// Muestra el QR por un monto (completo o la parte por QR de un mixto)
+function v24MostrarQr(datos) {
+  qrPendienteActivo = datos;
+  const est = document.getElementById('estadoQrPendiente');
+  if (est) est.classList.add('hide');
+  document.getElementById('modalQrPendiente')?.classList.remove('hide');
+  construirImagenQrPago(datos).then(blob => {
+    if (!blob) return setEstadoQrPendiente('No se pudo generar la imagen del QR.');
+    if (_urlImgQrPendiente) URL.revokeObjectURL(_urlImgQrPendiente);
+    _urlImgQrPendiente = URL.createObjectURL(blob);
+    const img = document.getElementById('imgQrPendiente');
+    if (img) img.src = _urlImgQrPendiente;
+  });
+}
+
+v16QrCuenta = function (pid, cid) {
+  const r = v24Monto(pid, cid);
+  if (!r) return toast('Cuenta no encontrada');
+  v24MostrarQr({ id: pid, monto: r.monto, cliente: `${r.p.cliente || 'Sin nombre'} · ${(r.p.cuentas.find(c => c.id === cid) || {}).nombre || ''}`, tipo: r.p.tipo, cuentaId: cid });
+};
+
+// Mixto: primero se escribe cuánto es en efectivo; el resto va por QR
+function v24AbrirMixto(pid, cid) {
+  const r = v24Monto(pid, cid);
+  if (!r) return toast('Cuenta no encontrada');
+  const cuenta = r.p.cuentas.find(c => c.id === cid);
+  if (cuenta.pagada) return;
+  v17Ctx = { tipo: 'mixto', pid, cid, monto: r.monto };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">➗ Pago mixto · ${esc(cuenta.nombre)}</h2>
+    <p class="text-sm text-neutral-700">Total de la cuenta: <b>${bs(r.monto)}</b></p>
+    <label class="grid gap-1 text-sm font-bold">Parte en efectivo (Bs)
+      <input id="v24Efectivo" type="number" min="0" step="0.5" inputmode="decimal" placeholder="0" class="border-2 border-black rounded-xl px-3 py-3 text-base font-extrabold text-right bg-white" />
+    </label>
+    <p class="text-[11px] text-neutral-600">El resto de la cuenta se cobra por QR.</p>
+    <div id="v24Err" class="text-xs font-extrabold text-red-700 min-h-[16px]"></div>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>
+      <button type="button" data-act="v24ContinuarMixto" class="py-3 rounded-xl bg-black text-yellow-400 border-2 border-black font-extrabold">Continuar</button>
+    </div>`);
+  setTimeout(() => document.getElementById('v24Efectivo')?.focus(), 50);
+}
+
+function v24ContinuarMixto() {
+  if (!v17Ctx || v17Ctx.tipo !== 'mixto') return;
+  const { pid, cid, monto } = v17Ctx;
+  const ef = r2(parseFloat(String(document.getElementById('v24Efectivo')?.value || '').replace(',', '.')) || 0);
+  if (ef <= 0 || ef >= monto) {
+    const err = document.getElementById('v24Err');
+    if (err) err.textContent = `La parte en efectivo debe ser mayor a 0 y menor a ${bs(monto)}. Para pago completo usa Efectivo o QR.`;
+    return;
+  }
+  const qr = r2(monto - ef);
+  const p = DB.get('sabor_pedidos', []).find(x => x.id === pid);
+  const cuenta = p && p.cuentas.find(c => c.id === cid);
+  v17CerrarModal();
+  v24MostrarQr({ id: pid, monto: qr, cliente: `${p.cliente || 'Sin nombre'} · ${cuenta.nombre} (mixto: QR ${bs(qr)})`, tipo: p.tipo, cuentaId: cid, mixtoEf: ef });
+}
+
+// Al confirmar el QR: si era parte de un mixto, guarda ambos pagos
+const v24ConfirmarQrPrevio = confirmarQrPendiente;
+confirmarQrPendiente = function () {
+  const q = qrPendienteActivo;
+  if (q && q.cuentaId && q.mixtoEf !== undefined) {
+    const { id, cuentaId, mixtoEf, monto } = q;
+    cerrarQrPendiente();
+    v24Pagar(id, cuentaId, [{ metodo: 'efectivo', monto: mixtoEf }, { metodo: 'qr', monto }], 'mixto');
+    return;
+  }
+  return v24ConfirmarQrPrevio();
+};
+
+// Tarjeta de cada nota en "Paga al final": cada cuenta muestra su tipo de pago
+const v24TarjetaBase = v16TarjetaPendiente;
+function v24EtiquetaPago(c) {
+  const pagos = c.pagos || [];
+  const ef = pagos.filter(x => x.metodo === 'efectivo').reduce((s, x) => s + x.monto, 0);
+  const qr = pagos.filter(x => x.metodo === 'qr').reduce((s, x) => s + x.monto, 0);
+  if (c.metodoCobro === 'mixto') return `➗ Mixto (💵 ${bs(ef)} + 📱 ${bs(qr)})`;
+  if (c.metodoCobro === 'qr') return '📱 QR';
+  return '💵 Efectivo';
+}
+v16TarjetaPendiente = function (p) {
+  if (!(Array.isArray(p.cuentas) && p.cuentas.length)) return v24TarjetaBase(p);
+  const montos = v16Montos(p.items, p.cuentas, r2(p.total));
+  return `
+    <div class="bg-white border-2 border-black rounded-xl p-2.5 grid gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-extrabold text-sm truncate">⏳ #${p.num} · ${esc(p.cliente)} <span class="text-xs font-bold text-neutral-500">· ${horaLocal(p.fecha)}</span></div>
+          <div class="text-xs text-neutral-700">${(p.items || []).map(i => `${i.cant}× ${esc(i.nombre)}`).join(', ')}</div>
+          <div class="text-xs font-extrabold text-amber-900 mt-0.5">Debe: ${bs(p.total)}</div>
+        </div>
+        <span class="px-2 py-0.5 rounded-full bg-violet-200 border border-black text-[10px] font-extrabold shrink-0">👥 ${p.cuentas.length} cuentas</span>
+      </div>
+      <div class="grid gap-1.5">
+        ${p.cuentas.map(c => {
+          const monto = c.pagada ? c.monto : montos[c.id];
+          if (c.pagada) return `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-emerald-700 bg-emerald-50 p-2">
+              <div class="text-sm font-extrabold">${esc(c.nombre)} · ${bs(monto)}</div>
+              <div class="text-[11px] font-extrabold text-emerald-800">✓ ${v24EtiquetaPago(c)}</div>
+            </div>`;
+          return `
+            <div class="grid gap-1.5 rounded-lg border-2 border-black/30 p-2">
+              <div class="text-sm font-extrabold">${esc(c.nombre)} · ${bs(monto)}</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button type="button" data-act="v16CobrarCuenta" data-id="${p.id}" data-c="${c.id}" data-f="efectivo" class="py-2 rounded-lg bg-emerald-600 text-white border-2 border-black text-xs font-extrabold min-h-[40px]">💵 Efectivo</button>
+                <button type="button" data-act="v16QrCuenta" data-id="${p.id}" data-c="${c.id}" class="py-2 rounded-lg bg-black text-yellow-400 border-2 border-black text-xs font-extrabold min-h-[40px]">📱 QR</button>
+                <button type="button" data-act="v24Mixto" data-id="${p.id}" data-c="${c.id}" class="py-2 rounded-lg bg-violet-500 text-white border-2 border-black text-xs font-extrabold min-h-[40px]">➗ Mixto</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" data-act="editarPedido" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-neutral-100 border-2 border-black text-xs font-extrabold min-h-[38px]">✏️ Editar</button>
+        <button type="button" data-act="v16Dividir" data-v="${p.id}" class="px-2.5 py-1.5 rounded-lg bg-violet-100 border-2 border-black text-xs font-extrabold min-h-[38px]">👥 Editar división</button>
+      </div>
+    </div>`;
+};
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v24Mixto"], [data-act="v24ContinuarMixto"]');
+  if (!b) return;
+  if (b.dataset.act === 'v24Mixto') v24AbrirMixto(Number(b.dataset.id), b.dataset.c);
+  else v24ContinuarMixto();
+});
 
 
 </script>
