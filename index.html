@@ -1824,7 +1824,7 @@ function cobrar() {
   const pedidosHoy = pedidos.filter(p => diaOpPedido(p) === fHoy);
   const num = pedidosHoy.reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
   const esPorPagar = metodo === 'por_pagar';
-  const itemsPedido = carrito.map(i => ({ id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}) }));
+  const itemsPedido = carrito.map(i => ({ id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.presas ? { presas: i.presas } : {}), ...(i.elecciones ? { elecciones: i.elecciones } : {}), ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}) }));
   const tieneComida = itemsPedido.some(esItemComida);
   const idPedidoNuevo = Date.now();
   const alertaCarrito = (esPrecioManual && alertaDescuentoCarrito) ? alertaDescuentoCarrito : null;
@@ -6286,7 +6286,7 @@ function v10CobrarCena() {
   const nombre = (prompt('¿Para quién es la cena? (nombre del personal)', '') || '').trim();
   if (!nombre) return toast('Escribe el nombre del personal');
   const itemsPedido = carrito.map(i => ({
-    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant,
+    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.presas ? { presas: i.presas } : {}), ...(i.elecciones ? { elecciones: i.elecciones } : {}),
     ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}),
     receta: i.receta
   }));
@@ -6343,7 +6343,7 @@ function v10CuentaElegir(personId) {
   if (!persona || !carrito.length) return;
   const total = r2(totalCarrito());
   const itemsPedido = carrito.map(i => ({
-    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant,
+    id: i.id, nombre: i.nombre, precio: i.precio, cat: i.cat || 'comida', cant: i.cant, ...(i.presas ? { presas: i.presas } : {}), ...(i.elecciones ? { elecciones: i.elecciones } : {}),
     ...(i.nota && i.nota.trim() ? { nota: i.nota.trim() } : {}),
     receta: i.receta
   }));
@@ -8794,7 +8794,7 @@ renderCatalogo = function () {
   v30CatalogoBase();
   document.querySelectorAll('#catalogo .v27-quedan').forEach(el => {
     const agotado = el.textContent.trim() === 'AGOTADO';
-    el.className = 'v27-quedan absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full border border-black bg-white text-[10px] font-extrabold leading-none ' + (agotado ? 'text-red-700' : 'text-emerald-800');
+    el.className = 'v27-quedan absolute top-1.5 px-1.5 py-0.5 rounded-full border border-black bg-white text-[10px] font-extrabold leading-none ' + (el.parentElement && el.parentElement.textContent.includes('×') ? 'right-9 ' : 'right-1.5 ') + (agotado ? 'text-red-700' : 'text-emerald-800');
     const tarjeta = el.parentElement;
     if (tarjeta && getComputedStyle(tarjeta).position === 'static') tarjeta.style.position = 'relative';
   });
@@ -8858,6 +8858,728 @@ document.addEventListener('click', e => {
   else v30GuardarInsumos();
 });
 
+
+/* ---------- 31. Stock mínimo y compras sugeridas por WhatsApp ---------- */
+// Mínimos por ítem (insumos y productos) o un mínimo general para los que no tengan uno propio.
+function v31Mins() {
+  const m = DB.get('sabor_minimos_v31', {});
+  return (m && typeof m === 'object') ? m : {};
+}
+
+// Todos los ítems que tienen stock cargado (los "sin control" no entran)
+function v31Items() {
+  const s = v25Stock();
+  const out = [];
+  V25_INSUMOS.forEach(i => { if (typeof s[i.id] === 'number') out.push({ key: 'ing:' + i.id, nombre: i.nombre, stock: s[i.id], tipo: 'insumo' }); });
+  V25_PIEZAS.forEach(pz => { if (typeof s[pz.id] === 'number') out.push({ key: 'ing:' + pz.id, nombre: pz.nombre, stock: s[pz.id], tipo: 'insumo' }); });
+  (menu || []).forEach(p => {
+    const d = v25Disponible(p);
+    if (d === Infinity) return;
+    // Platos con receta solo cuentan si ya se cargó algún insumo de su receta
+    if (V25_RECETAS[p.id] && !V25_RECETAS[p.id].some(r => typeof s[r.i] === 'number')) return;
+    if (p.id === V25_CUARTO && !V28_PIEZAS.some(pz => typeof s[pz] === 'number')) return;
+    out.push({ key: 'prod:' + p.id, nombre: p.nombre, stock: d, tipo: V25_RECETAS[p.id] || p.id === V25_CUARTO ? 'plato' : 'producto' });
+  });
+  return out;
+}
+
+// Devuelve el mínimo que aplica a un ítem (propio o general) y si está bajo mínimo
+function v31Evaluar(it) {
+  const m = v31Mins();
+  const minimo = typeof (m.items || {})[it.key] === 'number' ? m.items[it.key] : null;
+  if (minimo === null) return { minimo: null, bajo: false, sugerido: 0 };
+  const bajo = it.stock < minimo;
+  return { minimo, bajo, sugerido: bajo ? Math.round((minimo - it.stock) * 100) / 100 : 0 };
+}
+
+function v31Lista() {
+  return v31Items().map(it => ({ ...it, ...v31Evaluar(it) })).filter(it => it.bajo);
+}
+
+function v31Mensaje() {
+  const bajos = v31Lista();
+  if (!bajos.length) return null;
+  const linea = it => {
+    const accion = it.tipo === 'insumo' ? 'pedir' : (it.tipo === 'plato' ? 'faltan' : 'reponer');
+    const unidad = it.tipo === 'plato' ? ' platos' : '';
+    return `• ${it.nombre}: hay ${it.stock}${unidad}, mínimo ${it.minimo} → ${accion} ${it.sugerido}`;
+  };
+  const insumos = bajos.filter(x => x.tipo === 'insumo');
+  const otros = bajos.filter(x => x.tipo !== 'insumo');
+  let msg = '🛒 *Compras sugeridas - Sabor Exprés*\n\n';
+  if (insumos.length) msg += '*Insumos:*\n' + insumos.map(linea).join('\n') + '\n\n';
+  if (otros.length) msg += '*Productos y platos:*\n' + otros.map(linea).join('\n') + '\n';
+  return msg.trim();
+}
+
+/* ---------- 32. "Necesidad mínima" junto a cada stock (productos e insumos) ---------- */
+function v31Caja(key) {
+  const m = v31Mins();
+  const val = typeof (m.items || {})[key] === 'number' ? m.items[key] : '';
+  return `<label class="grid gap-0.5 text-[10px] font-bold text-center"><span>Necesidad mínima</span>
+    <input type="number" min="0" step="0.5" inputmode="decimal" value="${val}" placeholder="—" data-v31-min="${key}" class="w-24 border-2 border-black rounded-lg px-2 py-1.5 text-sm font-extrabold text-right bg-white" />
+  </label>`;
+}
+
+function v31Decorar() {
+  // Productos: una caja de "Necesidad mínima" antes del botón de precio de cada fila
+  document.querySelectorAll('#v19Lista > div').forEach(fila => {
+    const btn = fila.querySelector('[data-act="v19Precio"]');
+    if (!btn || fila.querySelector('[data-v31-min]')) return;
+    const key = 'prod:' + btn.dataset.id;
+    btn.insertAdjacentHTML('beforebegin', v31Caja(key));
+  });
+  // Insumos y presas: una caja junto a cada stock del panel
+  document.querySelectorAll('#v25Panel [data-v25-ing]').forEach(inp => {
+    const etiqueta = inp.closest('label');
+    if (!etiqueta || etiqueta.parentElement.querySelector(`[data-v31-min="ing:${inp.dataset.v25Ing}"]`)) return;
+    etiqueta.insertAdjacentHTML('afterend', `<label class="grid gap-0.5 text-[11px] font-bold"><span>Necesidad mínima</span><input type="number" min="0" step="0.5" inputmode="decimal" value="${(v31Mins().items || {})['ing:' + inp.dataset.v25Ing] ?? ''}" placeholder="Sin mínimo" data-v31-min="ing:${inp.dataset.v25Ing}" class="border-2 border-black rounded-lg px-2 py-2 text-sm font-extrabold text-right bg-white" /></label>`);
+  });
+}
+
+function v31Render() {
+  const box = document.getElementById('v19Lista');
+  if (!box) return;
+  let card = document.getElementById('v31Compras');
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'v31Compras';
+    card.className = 'bg-white border-2 border-black rounded-xl p-3 grid gap-2';
+    box.before(card);
+  }
+  const bajos = v31Lista();
+  card.innerHTML = `
+    <div class="font-extrabold text-sm">🛒 Compras sugeridas</div>
+    <p class="text-[11px] text-neutral-600">Escribe la necesidad mínima en cada insumo o producto. Aquí se envía lo que está por debajo.</p>
+    <div class="text-xs font-extrabold ${bajos.length ? 'text-red-700' : 'text-emerald-800'}">${bajos.length ? `${bajos.length} ítem(s) bajo mínimo` : 'Nada está bajo mínimo'}</div>
+    <button type="button" data-act="v31Whatsapp" class="w-full py-3 rounded-xl ${bajos.length ? 'bg-emerald-600 text-white' : 'bg-neutral-200 text-neutral-600'} border-2 border-black font-extrabold text-sm min-h-[44px]">
+      📲 Enviar compras sugeridas por WhatsApp${bajos.length ? ` (${bajos.length})` : ''}
+    </button>`;
+  v31Decorar();
+}
+
+
+// Se redibuja junto con la lista de stock
+const v31RenderBase = v19Render;
+v19Render = function () {
+  v31RenderBase();
+  v31Render();
+};
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.dataset) return;
+  if (t.dataset.v31Min !== undefined) {
+    const m = v31Mins();
+    m.items = m.items || {};
+    const txt = String(t.value).trim();
+    if (txt === '') delete m.items[t.dataset.v31Min];
+    else {
+      const n = Number(txt.replace(',', '.'));
+      if (isNaN(n) || n < 0) return toast('Mínimo no válido');
+      m.items[t.dataset.v31Min] = Math.round(n * 100) / 100;
+    }
+    DB.set('sabor_minimos_v31', m);
+    v25Refrescar();
+  }
+});
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v31Whatsapp"]');
+  if (!b) return;
+  const msg = v31Mensaje();
+  if (!msg) return toast('Nada está por debajo del mínimo');
+  window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+});
+
+setTimeout(v31Render, 1700);
+
+
+/* ---------- 33. Económico: se elige qué presa se vende; reglas del pollo corregidas; registro para el supervisor ---------- */
+const V33_ECO = 7;
+const V33_PRESAS = ['pierna', 'contra', 'pecho', 'ala'];
+delete V25_RECETAS[V33_ECO]; // el económico ya no tiene receta fija: se elige la presa
+
+const v33Nombre = id => ({ pierna: 'pierna', contra: 'contra pierna', pecho: 'pecho', ala: 'ala' }[id] || id);
+
+// Disponibles de pollo:
+//  - Económico = 1 presa de cualquier tipo  -> suma de todas las presas
+//  - Cuarto = 2 presas (pecho+ala o pierna+contra) -> suma de ambas parejas
+//  - Medio pollo = 1 de cada presa; Pollo entero = 2 de cada presa
+v25Disponible = function (p) {
+  const s = v25Stock();
+  const val = id => v28Valor(s, id);
+  if (p.id === V33_ECO) return Math.floor(V33_PRESAS.reduce((t, id) => t + val(id), 0) + 1e-9);
+  if (V25_RECETAS[p.id]) return Math.min(...V25_RECETAS[p.id].map(r => Math.floor(val(r.i) / r.c + 1e-9)));
+  if (p.id === V25_CUARTO) return Math.floor(Math.min(val('pecho'), val('ala')) + Math.min(val('pierna'), val('contra')) + 1e-9);
+  return typeof p.stock === 'number' ? p.stock : Infinity;
+};
+
+// Simulación: el económico descuenta la presa que la cajera eligió; si no eligió, toma la que haya
+v25Simular = function (items) {
+  const s = Object.assign({}, v25Stock());
+  const usoProd = {};
+  const EPS = 1e-9;
+  const valor = id => v28Valor(s, id);
+  const puede = (id, q) => valor(id) + EPS >= q;
+  const usa = (id, q) => { if (typeof s[id] === 'number') { const n = s[id] - q; s[id] = Math.abs(n) < EPS ? 0 : n; } };
+  for (const it of items || []) {
+    const pid = Number(it.id);
+    const cant = Math.round(Number(it.cant || 0));
+    if (pid === V33_ECO) {
+      if (it.presas && Object.keys(it.presas).length) {
+        for (const presa of Object.keys(it.presas)) {
+          const n = Math.round(Number(it.presas[presa] || 0));
+          for (let k = 0; k < n; k++) {
+            if (!puede(presa, 1)) return { ok: false, msg: `Sin ${v33Nombre(presa)} para económico de pollo` };
+            usa(presa, 1);
+          }
+        }
+      } else {
+        for (let k = 0; k < cant; k++) {
+          const op = V33_PRESAS.find(pz => puede(pz, 1));
+          if (!op) return { ok: false, msg: 'Sin presas de pollo para económico' };
+          usa(op, 1);
+        }
+      }
+      continue;
+    }
+    for (let k = 0; k < cant; k++) {
+      if (V25_RECETAS[pid]) {
+        const falta = V25_RECETAS[pid].find(r => !puede(r.i, r.c));
+        if (falta) return { ok: false, msg: `Sin stock de ${v25Nombre(falta.i)} para ${it.nombre || 'este producto'}` };
+        V25_RECETAS[pid].forEach(r => usa(r.i, r.c));
+      } else if (pid === V25_CUARTO) {
+        const op = V25_OPC_CUARTO.find(o => o.every(pz => puede(pz, 1)));
+        if (!op) return { ok: false, msg: 'Sin piezas de pollo para cuarto de pollo' };
+        op.forEach(pz => usa(pz, 1));
+      } else {
+        const p = (menu || []).find(m => m.id === pid);
+        if (p && typeof p.stock === 'number') {
+          const usado = usoProd[pid] || 0;
+          if (usado + 1 > p.stock) return { ok: false, msg: p.stock > 0 ? `Solo quedan ${p.stock} de ${p.nombre}` : `Sin stock de ${p.nombre}` };
+          usoProd[pid] = usado + 1;
+        }
+      }
+    }
+  }
+  return { ok: true, s, usoProd };
+};
+
+// El carrito lleva la elección de presas hasta la simulación
+v10ItemsCarrito = function () {
+  return carrito.map(i => ({ id: i.id, nombre: i.nombre, cant: i.cant, presas: i.presas, receta: i.receta }));
+};
+
+// Al cobrar: descuenta y deja registro de las presas de económico para el supervisor
+descontarInventarioPorVenta = function (itemsVendidos) {
+  if (!Array.isArray(itemsVendidos) || !itemsVendidos.length) return;
+  const r = v25Simular(itemsVendidos);
+  if (!r.ok) return;
+  DB.set('sabor_ingr_v25', r.s);
+  let cambioMenu = false;
+  Object.keys(r.usoProd).forEach(pid => {
+    const p = (menu || []).find(m => String(m.id) === pid);
+    if (p && typeof p.stock === 'number') { p.stock = Math.max(0, p.stock - r.usoProd[pid]); cambioMenu = true; }
+  });
+  if (cambioMenu) DB.set('sabor_menu', menu);
+  const log = DB.get('sabor_presas_log', []) || [];
+  itemsVendidos.forEach(it => {
+    if (Number(it.id) === V33_ECO && it.presas) {
+      Object.keys(it.presas).forEach(presa => {
+        const n = Math.round(Number(it.presas[presa] || 0));
+        if (n > 0) log.push({ f: new Date().toISOString(), presa, cant: n, revisado: false });
+      });
+    }
+  });
+  DB.set('sabor_presas_log', log);
+  v25Refrescar();
+};
+
+/* ----- Elegir la presa al agregar un económico ----- */
+function v33Disponible(presa) {
+  const s = v25Stock();
+  const enCarrito = carrito.reduce((t, i) => t + ((i.presas && i.presas[presa]) || 0), 0);
+  return v28Valor(s, presa) - enCarrito;
+}
+
+function v33Elegir() {
+  const p = (menu || []).find(m => m.id === V33_ECO);
+  if (!p || !p.activo) return;
+  v17Ctx = { tipo: 'presa' };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🍗 ¿Qué presa vas a vender?</h2>
+    <p class="text-[11px] text-neutral-600">Un económico es una presa. Se descuenta de la que elijas.</p>
+    <div class="grid grid-cols-2 gap-2">
+      ${V33_PRESAS.map(pz => {
+        const d = v33Disponible(pz);
+        return `<button type="button" data-act="v33Presa" data-v="${pz}" ${d <= 0 ? 'disabled' : ''} class="py-4 rounded-xl border-2 border-black font-extrabold text-sm min-h-[56px] ${d <= 0 ? 'bg-neutral-200 text-neutral-500' : 'bg-yellow-400'}">
+          ${esc(v33Nombre(pz)).replace(/^./, c => c.toUpperCase())}<div class="text-[11px] font-bold">${d <= 0 ? 'sin stock' : 'quedan ' + d}</div></button>`;
+      }).join('')}
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+}
+
+function v33AgregarPresa(presa) {
+  const base = v10ItemsCarrito().concat([{ id: V33_ECO, nombre: 'Económico de Pollo', cant: 1, presas: { [presa]: 1 } }]);
+  const err = v25Simular(base).msg;
+  if (err) return toast(err);
+  const p = (menu || []).find(m => m.id === V33_ECO);
+  let it = carrito.find(x => x.id === V33_ECO && !x.nota);
+  if (!it) {
+    it = { id: p.id, nombre: p.nombre, precio: p.precio, cat: p.cat || 'comida', cant: 0, nota: '', presas: {} };
+    carrito.push(it);
+  }
+  it.cant++;
+  it.presas = it.presas || {};
+  it.presas[presa] = (it.presas[presa] || 0) + 1;
+  v17CerrarModal();
+  renderCarrito();
+  renderCatalogo();
+}
+
+function v33Quitar() {
+  const it = carrito.find(x => x.id === V33_ECO);
+  if (!it) return;
+  const presa = Object.keys(it.presas || {}).sort((a, b) => it.presas[b] - it.presas[a])[0];
+  if (presa) { it.presas[presa]--; if (it.presas[presa] <= 0) delete it.presas[presa]; }
+  it.cant--;
+  carrito = carrito.filter(x => x.cant > 0);
+  renderCarrito();
+  renderCatalogo();
+}
+
+const v33AddBase = addItem;
+addItem = function (id, abrirNota = false) {
+  if (id === V33_ECO) return v33Elegir();
+  return v33AddBase(id, abrirNota);
+};
+const v33CambiarBase = cambiar;
+cambiar = function (id, d) {
+  if (id === V33_ECO) return d > 0 ? v33Elegir() : v33Quitar();
+  return v33CambiarBase(id, d);
+};
+
+// Línea del carrito: muestra qué presas se eligieron
+const v33CarritoBase = renderCarrito;
+renderCarrito = function () {
+  v33CarritoBase();
+  const lineas = document.querySelectorAll('#carrito > div');
+  carrito.forEach((it, idx) => {
+    if (it.id !== V33_ECO || !it.presas) return;
+    const linea = lineas[idx];
+    if (!linea) return;
+    const txt = Object.keys(it.presas).filter(k => it.presas[k] > 0).map(k => `${v33Nombre(k)} ${it.presas[k]}`).join(', ');
+    (linea.querySelector('.min-w-0.flex-1') || linea).insertAdjacentHTML('beforeend', `<div class="text-[11px] font-bold text-neutral-700">Presas: ${esc(txt)}</div>`);
+  });
+};
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v33Presa"], [data-act="v33Revisar"]');
+  if (!b) return;
+  if (b.dataset.act === 'v33Presa') return v33AgregarPresa(b.dataset.v);
+  v17PedirClave('Confirmar que las presas de económico ya se revisaron', () => {
+    const log = (DB.get('sabor_presas_log', []) || []).map(e => ({ ...e, revisado: true }));
+    DB.set('sabor_presas_log', log);
+    v33Render();
+    toast('Presas marcadas como revisadas ✅');
+  });
+});
+
+// Panel para el supervisor: presas de económico vendidas y no revisadas
+function v33Render() {
+  const box = document.getElementById('v19Lista');
+  if (!box) return;
+  let card = document.getElementById('v33Presas');
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'v33Presas';
+    card.className = 'bg-white border-2 border-black rounded-xl p-3 grid gap-2';
+    box.before(card);
+  }
+  const pendientes = (DB.get('sabor_presas_log', []) || []).filter(e => !e.revisado);
+  const totales = {};
+  pendientes.forEach(e => { totales[e.presa] = (totales[e.presa] || 0) + e.cant; });
+  const resumen = Object.keys(totales).map(k => `${v33Nombre(k)}: ${totales[k]}`).join(' · ');
+  card.innerHTML = `
+    <div class="font-extrabold text-sm">🍗 Económicos vendidos por presa</div>
+    <p class="text-[11px] text-neutral-600">Para revisión del supervisor. Ya se descontaron del inventario.</p>
+    <div class="text-xs font-extrabold ${pendientes.length ? 'text-amber-900' : 'text-emerald-800'}">${pendientes.length ? esc(resumen) : 'Sin presas pendientes de revisar'}</div>
+    <button type="button" data-act="v33Revisar" class="w-full py-2.5 rounded-xl ${pendientes.length ? 'bg-black text-yellow-400' : 'bg-neutral-200 text-neutral-600'} border-2 border-black font-extrabold text-xs min-h-[40px]" ${pendientes.length ? '' : 'disabled'}>✅ Marcar como revisado (contraseña)</button>`;
+}
+
+const v33RenderBase = v19Render;
+v19Render = function () {
+  v33RenderBase();
+  v33Render();
+};
+
+// Los ítems sin piezas cargadas no aparecen en compras sugeridas
+v31Items = function () {
+  const s = v25Stock();
+  const out = [];
+  V25_INSUMOS.forEach(i => { if (typeof s[i.id] === 'number') out.push({ key: 'ing:' + i.id, nombre: i.nombre, stock: s[i.id], tipo: 'insumo' }); });
+  V25_PIEZAS.forEach(pz => { if (typeof s[pz.id] === 'number') out.push({ key: 'ing:' + pz.id, nombre: pz.nombre, stock: s[pz.id], tipo: 'insumo' }); });
+  (menu || []).forEach(p => {
+    const d = v25Disponible(p);
+    if (d === Infinity) return;
+    if (p.id === V33_ECO && !V28_PIEZAS.some(pz => typeof s[pz] === 'number')) return;
+    if (V25_RECETAS[p.id] && !V25_RECETAS[p.id].some(r => typeof s[r.i] === 'number')) return;
+    if (p.id === V25_CUARTO && !V28_PIEZAS.some(pz => typeof s[pz] === 'number')) return;
+    out.push({ key: 'prod:' + p.id, nombre: p.nombre, stock: d, tipo: (V25_RECETAS[p.id] || p.id === V25_CUARTO || p.id === V33_ECO) ? 'plato' : 'producto' });
+  });
+  return out;
+};
+
+
+/* ---------- 34. Cuarto de pollo: elegir pecho clásico, pierna clásica o presas mixtas en Caja ---------- */
+const V34_CUARTO = 8;
+const V34_CLASICOS = { pecho: ['pecho', 'ala'], pierna: ['pierna', 'contra'] };
+
+// Presas que quedan libres, descontando lo que ya está en el carrito
+function v34Restante(presa) {
+  const usadas = carrito.reduce((t, it) => t + (it.elecciones || []).reduce((u, par) => u + par.filter(x => x === presa).length, 0), 0);
+  return v28Valor(v25Stock(), presa) - usadas;
+}
+function v34Total() { return V28_PIEZAS.reduce((t, id) => t + Math.max(0, v34Restante(id)), 0); }
+
+// Disponible del cuarto: cualquier par de presas (mixtas) cuenta
+v25Disponible = (function (base) {
+  return function (p) {
+    if (p.id === V34_CUARTO) return Math.floor(V28_PIEZAS.reduce((t, id) => t + v28Valor(v25Stock(), id), 0) / 2 + 1e-9);
+    return base(p);
+  };
+})(v25Disponible);
+
+// Simulación: los cuartos con elección usan exactamente esas presas
+v10ItemsCarrito = function () {
+  return carrito.map(i => ({ id: i.id, nombre: i.nombre, cant: i.cant, presas: i.presas, receta: i.receta, elecciones: i.elecciones }));
+};
+v25Simular = (function (base) {
+  return function (items) {
+    const sinElegir = (items || []).filter(i => !(Number(i.id) === V34_CUARTO && i.elecciones && i.elecciones.length));
+    const r = base(sinElegir);
+    if (!r.ok) return r;
+    const s = r.s;
+    for (const it of items || []) {
+      if (!(Number(it.id) === V34_CUARTO && it.elecciones && it.elecciones.length)) continue;
+      for (const par of it.elecciones) {
+        for (const pz of par) {
+          if (v28Valor(s, pz) + 1e-9 < 1) return { ok: false, msg: `Sin ${v33Nombre(pz)} para cuarto de pollo` };
+          if (typeof s[pz] === 'number') s[pz] = s[pz] - 1;
+        }
+      }
+    }
+    return { ok: true, s, usoProd: r.usoProd };
+  };
+})(v25Simular);
+
+/* ----- Selector del cuarto ----- */
+function v34Elegir() {
+  const p = (menu || []).find(m => m.id === V34_CUARTO);
+  if (!p || !p.activo) return;
+  v10ChooserCerrar();
+  v17Ctx = { tipo: 'cuarto' };
+  const clasico = k => V34_CLASICOS[k].every(pz => v34Restante(pz) >= 1);
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🍗 Cuarto de pollo: ¿qué presas lleva?</h2>
+    <div class="grid gap-2">
+      <button type="button" data-act="v34Par" data-v="pecho" ${clasico('pecho') ? '' : 'disabled'} class="py-3 rounded-xl border-2 border-black font-extrabold text-sm min-h-[48px] ${clasico('pecho') ? 'bg-yellow-400' : 'bg-neutral-200 text-neutral-500'}">Pecho clásico (pecho + ala)</button>
+      <button type="button" data-act="v34Par" data-v="pierna" ${clasico('pierna') ? '' : 'disabled'} class="py-3 rounded-xl border-2 border-black font-extrabold text-sm min-h-[48px] ${clasico('pierna') ? 'bg-yellow-400' : 'bg-neutral-200 text-neutral-500'}">Pierna clásica (pierna + contra pierna)</button>
+      <button type="button" data-act="v34Mixta" ${v34Total() >= 2 ? '' : 'disabled'} class="py-3 rounded-xl border-2 border-black font-extrabold text-sm min-h-[48px] ${v34Total() >= 2 ? 'bg-white' : 'bg-neutral-200 text-neutral-500'}">🔀 Presas mixtas (elegir 2)</button>
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+}
+
+function v34PasoMixta(primera) {
+  const opciones = V28_PIEZAS.map(pz => {
+    const libres = v34Restante(pz) - (primera === pz ? 1 : 0);
+    return { pz, libres };
+  });
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🔀 Presas mixtas</h2>
+    <p class="text-[11px] text-neutral-600">${primera ? `Primera: ${esc(v33Nombre(primera))}. Elige la segunda presa.` : 'Elige la primera presa.'}</p>
+    <div class="grid grid-cols-2 gap-2">
+      ${opciones.map(o => `<button type="button" data-act="${primera ? 'v34Mixta2' : 'v34Mixta1'}" data-v="${o.pz}" ${o.libres < 1 ? 'disabled' : ''} class="py-4 rounded-xl border-2 border-black font-extrabold text-sm min-h-[56px] ${o.libres < 1 ? 'bg-neutral-200 text-neutral-500' : 'bg-yellow-400'}">
+        ${esc(v33Nombre(o.pz)).replace(/^./, c => c.toUpperCase())}<div class="text-[11px] font-bold">${o.libres < 1 ? 'sin stock' : 'quedan ' + o.libres}</div></button>`).join('')}
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+}
+
+function v34Agregar(par) {
+  const base = v10ItemsCarrito().concat([{ id: V34_CUARTO, nombre: 'Cuarto de Pollo', cant: 1, elecciones: [par] }]);
+  const err = v25Simular(base).msg;
+  if (err) return toast(err);
+  const p = (menu || []).find(m => m.id === V34_CUARTO);
+  let it = carrito.find(x => x.id === V34_CUARTO && !x.nota);
+  if (!it) {
+    it = { id: p.id, nombre: p.nombre, precio: p.precio, cat: p.cat || 'comida', cant: 0, nota: '', elecciones: [] };
+    carrito.push(it);
+  }
+  it.cant++;
+  it.elecciones = (it.elecciones || []).concat([par]);
+  v17CerrarModal();
+  renderCarrito();
+  renderCatalogo();
+}
+
+// El cuarto siempre pasa por el selector; el "+" de la línea también
+const v34AddBase = addItem;
+addItem = function (id, abrirNota = false) {
+  if (id === V34_CUARTO) return v34Elegir();
+  return v34AddBase(id, abrirNota);
+};
+const v34CambiarBase = cambiar;
+cambiar = function (id, d) {
+  if (id === V34_CUARTO) {
+    if (d > 0) return v34Elegir();
+    const it = carrito.find(x => x.id === V34_CUARTO);
+    if (it && it.elecciones) it.elecciones.pop();
+  }
+  return v34CambiarBase(id, d);
+};
+const v34ChooserBase = v10AbrirChooser;
+v10AbrirChooser = function (prod) {
+  if (prod && prod.id === V34_CUARTO) return v34Elegir();
+  return v34ChooserBase(prod);
+};
+
+// Línea del carrito: piezas elegidas
+const v34CarritoBase = renderCarrito;
+renderCarrito = function () {
+  v34CarritoBase();
+  const lineas = document.querySelectorAll('#carrito > div');
+  carrito.forEach((it, idx) => {
+    if (it.id !== V34_CUARTO || !it.elecciones || !it.elecciones.length) return;
+    const linea = lineas[idx];
+    if (!linea) return;
+    const txt = it.elecciones.map(par => par.map(v33Nombre).join(' + ')).join(' · ');
+    (linea.querySelector('.min-w-0.flex-1') || linea).insertAdjacentHTML('beforeend', `<div class="text-[11px] font-bold text-neutral-700">Piezas: ${esc(txt)}</div>`);
+  });
+};
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act^="v34"]');
+  if (!b) return;
+  if (b.dataset.act === 'v34Par') return v34Agregar(V34_CLASICOS[b.dataset.v]);
+  if (b.dataset.act === 'v34Mixta') return v34PasoMixta(null);
+  if (b.dataset.act === 'v34Mixta1') { v17Ctx = { tipo: 'cuarto', primera: b.dataset.v }; return v34PasoMixta(b.dataset.v); }
+  if (b.dataset.act === 'v34Mixta2') { const primera = v17Ctx && v17Ctx.primera; return v34Agregar([primera || b.dataset.v, b.dataset.v]); }
+});
+
+/* ---------- 35. Caja: botones directos por presa (económico) y por tipo de cuarto ---------- */
+// Las tarjetas "Económico" y "Cuarto" se reemplazan por botones: uno por presa y uno por tipo de cuarto.
+function v35Quedan(k) {
+  if (k.startsWith('eco:')) return v33Disponible(k.slice(4));
+  if (k === 'cua:pecho') return Math.min(v34Restante('pecho'), v34Restante('ala'));
+  if (k === 'cua:pierna') return Math.min(v34Restante('pierna'), v34Restante('contra'));
+  if (k === 'cua:mix') return Math.floor(v34Total() / 2);
+  return 0;
+}
+
+function v35Inyectar() {
+  const ecoTile = document.querySelector('#catalogo [data-act="add"][data-v="7"]');
+  const cuaTile = document.querySelector('#catalogo [data-act="add"][data-v="8"]');
+  // Las tarjetas originales quedan ocultas; solo se muestran los botones si la categoría Pollos está visible
+  [ecoTile, cuaTile].forEach(t => { if (t) t.parentElement.style.display = 'none'; });
+  const pol = ecoTile || cuaTile;
+  if (!pol) return;
+  const grid = pol.parentElement.parentElement;
+  grid.querySelectorAll('.v35-btn').forEach(b => b.remove());
+  const pEco = (menu || []).find(m => m.id === 7);
+  const pCua = (menu || []).find(m => m.id === 8);
+  const botones = [
+    ...V33_PRESAS.map(pz => ({ k: 'eco:' + pz, titulo: 'Económico · ' + v33Nombre(pz).replace(/^./, c => c.toUpperCase()), precio: pEco ? pEco.precio : 0 })),
+    { k: 'cua:pecho', titulo: 'Cuarto · Pecho clásico (pecho + ala)', precio: pCua ? pCua.precio : 0 },
+    { k: 'cua:pierna', titulo: 'Cuarto · Pierna clásica (pierna + contra)', precio: pCua ? pCua.precio : 0 },
+    { k: 'cua:mix', titulo: 'Cuarto · Mixto (elegir 2 presas)', precio: pCua ? pCua.precio : 0 }
+  ];
+  botones.forEach(b => {
+    const q = v35Quedan(b.k);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.act = 'v35';
+    btn.dataset.k = b.k;
+    btn.className = 'v35-btn bg-white border-2 border-black rounded-2xl p-2.5 grid gap-1 text-left min-h-[92px] disabled:opacity-40';
+    btn.disabled = q <= 0;
+    btn.innerHTML = `
+      <div class="text-xl">🍗</div>
+      <div class="font-extrabold text-sm leading-tight">${esc(b.titulo)}</div>
+      <div class="flex items-center justify-between gap-1">
+        <span class="font-extrabold text-xs bg-yellow-400 border border-black rounded px-1.5 py-0.5">${bs(b.precio)}</span>
+        <span class="text-[10px] font-extrabold ${q <= 0 ? 'text-red-700' : 'text-emerald-800'}">${q <= 0 ? 'AGOTADO' : 'Quedan: ' + q}</span>
+      </div>`;
+    grid.appendChild(btn);
+  });
+}
+
+const v35CatBase = renderCatalogo;
+renderCatalogo = function () {
+  v35CatBase();
+  v35Inyectar();
+};
+
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-act="v35"]');
+  if (!b || b.disabled) return;
+  const k = b.dataset.k;
+  if (k.startsWith('eco:')) return v33AgregarPresa(k.slice(4));
+  if (k === 'cua:pecho') return v34Agregar(['pecho', 'ala']);
+  if (k === 'cua:pierna') return v34Agregar(['pierna', 'contra']);
+  if (k === 'cua:mix') return v34PasoMixta(null);
+});
+
+
+/* ---------- 36. Pollo simple: dos tarjetas en Caja (Económico y Cuarto), cada una con su selector ---------- */
+// Se quitan los botones por presa y por tipo de cuarto; las tarjetas originales vuelven a mostrarse
+v35Inyectar = function () {
+  document.querySelectorAll('#catalogo .v35-btn').forEach(b => b.remove());
+  document.querySelectorAll('#catalogo [data-act="add"][data-v="7"], #catalogo [data-act="add"][data-v="8"]')
+    .forEach(t => { if (t.parentElement) t.parentElement.style.display = ''; });
+};
+
+/* ---------- 37. Selectores de pollo con contador de presas (o "agotado") ---------- */
+function v37Estado(q) { return q <= 0 ? '<span class="text-red-700">agotado</span>' : `quedan ${q}`; }
+
+// Selector del cuarto: cada opción muestra cuántas le quedan
+v34Elegir = function () {
+  const p = (menu || []).find(m => m.id === V34_CUARTO);
+  if (!p || !p.activo) return;
+  v10ChooserCerrar();
+  v17Ctx = { tipo: 'cuarto' };
+  const qClasico = k => Math.min(...V34_CLASICOS[k].map(pz => v34Restante(pz)));
+  const qMixta = Math.floor(v34Total() / 2);
+  const opc = [
+    { k: 'pecho', titulo: 'Pecho clásico', detalle: 'pecho + ala', q: qClasico('pecho') },
+    { k: 'pierna', titulo: 'Pierna clásica', detalle: 'pierna + contra pierna', q: qClasico('pierna') },
+    { k: 'mixta', titulo: 'Presas mixtas', detalle: 'elegir 2 presas', q: qMixta }
+  ];
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🍗 Cuarto de pollo: ¿qué presas lleva?</h2>
+    <div class="grid gap-2">
+      ${opc.map(o => `
+        <button type="button" data-act="${o.k === 'mixta' ? 'v34Mixta' : 'v34Par'}" ${o.k === 'mixta' ? '' : `data-v="${o.k}"`} ${o.q <= 0 ? 'disabled' : ''}
+          class="py-3 px-3 rounded-xl border-2 border-black font-extrabold text-sm min-h-[52px] flex items-center justify-between gap-2 ${o.q <= 0 ? 'bg-neutral-200 text-neutral-500' : 'bg-yellow-400'}">
+          <span>${o.titulo}<div class="text-[11px] font-bold">${o.detalle}</div></span>
+          <span class="text-xs font-extrabold bg-white text-black border border-black rounded-full px-2 py-1">${v37Estado(o.q)}</span>
+        </button>`).join('')}
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+};
+
+// Paso de presas mixtas: cada presa muestra su contador
+v34PasoMixta = function (primera) {
+  const opciones = V28_PIEZAS.map(pz => ({ pz, libres: v34Restante(pz) - (primera === pz ? 1 : 0) }));
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🔀 Presas mixtas</h2>
+    <p class="text-[11px] text-neutral-600">${primera ? `Primera: ${esc(v33Nombre(primera))}. Elige la segunda presa.` : 'Elige la primera presa.'}</p>
+    <div class="grid grid-cols-2 gap-2">
+      ${opciones.map(o => `
+        <button type="button" data-act="${primera ? 'v34Mixta2' : 'v34Mixta1'}" data-v="${o.pz}" ${o.libres < 1 ? 'disabled' : ''}
+          class="py-4 rounded-xl border-2 border-black font-extrabold text-sm min-h-[56px] ${o.libres < 1 ? 'bg-neutral-200 text-neutral-500' : 'bg-yellow-400'}">
+          ${esc(v33Nombre(o.pz)).replace(/^./, c => c.toUpperCase())}<div class="text-[11px] font-bold">${v37Estado(o.libres)}</div>
+        </button>`).join('')}
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+};
+
+// Selector del económico: el contador también dice "agotado"
+v33Elegir = function () {
+  const p = (menu || []).find(m => m.id === V33_ECO);
+  if (!p || !p.activo) return;
+  v17Ctx = { tipo: 'presa' };
+  v17Abrir(`
+    <h2 class="font-extrabold text-lg">🍗 ¿Qué presa vas a vender?</h2>
+    <p class="text-[11px] text-neutral-600">Un económico es una presa. Se descuenta de la que elijas.</p>
+    <div class="grid grid-cols-2 gap-2">
+      ${V33_PRESAS.map(pz => {
+        const d = v33Disponible(pz);
+        return `<button type="button" data-act="v33Presa" data-v="${pz}" ${d <= 0 ? 'disabled' : ''}
+          class="py-4 rounded-xl border-2 border-black font-extrabold text-sm min-h-[56px] ${d <= 0 ? 'bg-neutral-200 text-neutral-500' : 'bg-yellow-400'}">
+          ${esc(v33Nombre(pz)).replace(/^./, c => c.toUpperCase())}<div class="text-[11px] font-bold">${v37Estado(d)}</div></button>`;
+      }).join('')}
+    </div>
+    <button type="button" data-act="v17Cancelar" class="py-3 rounded-xl border-2 border-black bg-white font-extrabold">Cancelar</button>`);
+};
+
+
+/* ---------- 38. Cuarto: disponibilidad consistente entre tarjeta y selector ---------- */
+// Lo que ya está en el carrito (económicos y cuartos) se descuenta de todos los contadores
+function v38Usadas(presa) {
+  return carrito.reduce((t, it) => {
+    const porPresas = (it.presas && it.presas[presa]) || 0;
+    const porCuartos = (it.elecciones || []).reduce((u, par) => u + par.filter(x => x === presa).length, 0);
+    return t + porPresas + porCuartos;
+  }, 0);
+}
+v34Restante = function (presa) { return v28Valor(v25Stock(), presa) - v38Usadas(presa); };
+v33Disponible = function (presa) { return v28Valor(v25Stock(), presa) - v38Usadas(presa); };
+
+// Simulación del cuarto: primero los clásicos; si no hay, cualquier par de presas (mixto)
+v25Simular = (function (base) {
+  return function (items) {
+    const r = base((items || []).filter(i => Number(i.id) !== V34_CUARTO));
+    if (!r.ok) return r;
+    const s = r.s;
+    const val = id => v28Valor(s, id);
+    for (const it of items || []) {
+      if (Number(it.id) !== V34_CUARTO) continue;
+      const elegidas = it.elecciones || [];
+      const unidades = [...elegidas, ...Array.from({ length: Math.max(0, Math.round(Number(it.cant || 0)) - elegidas.length) }, () => null)];
+      for (const par of unidades) {
+        let elegida = par;
+        if (!elegida) {
+          const clasico = V25_OPC_CUARTO.find(o => o.every(pz => val(pz) >= 1));
+          if (clasico) elegida = clasico;
+          else {
+            const libres = V28_PIEZAS.filter(pz => val(pz) >= 1);
+            if (libres.length < 2) return { ok: false, msg: 'Sin piezas de pollo para cuarto de pollo' };
+            elegida = [libres[0], libres[1]];
+          }
+        }
+        for (const pz of elegida) {
+          if (val(pz) + 1e-9 < 1) return { ok: false, msg: `Sin ${v33Nombre(pz)} para cuarto de pollo` };
+          if (typeof s[pz] === 'number') s[pz] = s[pz] - 1;
+        }
+      }
+    }
+    return { ok: true, s, usoProd: r.usoProd };
+  };
+})(v25Simular);
+
+
+/* ---------- 39. Contadores de pollo calculados con la misma simulación que el cobro ---------- */
+// Presas que quedan después de todo lo del carrito (económicos, cuartos clásicos y mixtos)
+function v39Restante(presa) {
+  const r = v25Simular(v10ItemsCarrito());
+  const s = r.ok ? r.s : v25Stock();
+  return v28Valor(s, presa);
+}
+v34Restante = v39Restante;
+v33Disponible = v39Restante;
+
+// Económicos con más unidades que presas elegidas: el resto se toma de la que haya
+v25Simular = (function (base) {
+  return function (items) {
+    const ajustados = (items || []).map(i => (Number(i.id) === V33_ECO && i.presas)
+      ? { ...i, cant: Object.values(i.presas).reduce((a, b) => a + Number(b || 0), 0) }
+      : i);
+    const r = base(ajustados);
+    if (!r.ok) return r;
+    const s = r.s;
+    for (const it of items || []) {
+      if (Number(it.id) !== V33_ECO || !it.presas) continue;
+      const suma = Object.values(it.presas).reduce((a, b) => a + Number(b || 0), 0);
+      const extra = Math.round(Number(it.cant || 0)) - suma;
+      for (let k = 0; k < extra; k++) {
+        const op = V33_PRESAS.find(pz => v28Valor(s, pz) + 1e-9 >= 1);
+        if (!op) return { ok: false, msg: 'Sin presas de pollo para económico' };
+        if (typeof s[op] === 'number') s[op] = s[op] - 1;
+      }
+    }
+    return { ok: true, s, usoProd: r.usoProd };
+  };
+})(v25Simular);
 
 </script>
 </body>
